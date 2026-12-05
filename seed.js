@@ -3,7 +3,7 @@
 
 import { salva, salvaInsieme, tutti } from './db.js';
 import { uid } from './util.js';
-import { ritenutaDa } from './contabilita.js';
+import { ritenutaDa, ripartisci, pesiTabella, dividiInRate, generaScadenze } from './contabilita.js';
 import { creaVociStandard } from './viste-contabili.js';
 
 const N = 'Dati di prova';
@@ -92,6 +92,7 @@ export async function caricaDatiProva() {
     }, N);
   }
   await caricaProvaFase2(c);
+  await caricaProvaFase3(c);
   return c;
 }
 
@@ -146,4 +147,50 @@ export async function caricaProvaFase2(c) {
   ops.push({ archivio: 'movimenti', record: { condominioId: c.id, tipo: 'saldoIniziale', da: 'esterno', a: 'conto', data: '2026-01-01', importo: 850000, descrizione: 'Saldo al 1° gennaio' } });
   ops.push({ archivio: 'movimenti', record: { condominioId: c.id, tipo: 'saldoIniziale', da: 'esterno', a: 'cassa', data: '2026-01-01', importo: 15000, descrizione: 'Contanti al 1° gennaio' } });
   await salvaInsieme(ops, N);
+}
+
+// Fase 3: piano rate 2026 in vigore (rate mensili), saldi pregressi e incassi con alcuni morosi.
+export async function caricaProvaFase3(c) {
+  const unita = await tutti('unita', 'condominioId', c.id);
+  const u = Object.fromEntries(unita.map((x) => [x.scala + x.interno, x.id]));
+  const tab = (await tutti('tabelle', 'condominioId', c.id)).find((t) => t.nome === 'Proprietà generale');
+  if (!tab) await caricaProvaFase2(c);
+  const tabella = tab || (await tutti('tabelle', 'condominioId', c.id)).find((t) => t.nome === 'Proprietà generale');
+  const mesi = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+  const scadenze = generaScadenze('2026-01-01', 12, 10);
+  const pianoId = uid();
+  const { quote } = ripartisci(600000, pesiTabella(tabella));
+  const ops = [{ archivio: 'piani', record: {
+    id: pianoId, condominioId: c.id, nome: 'Ordinario 2026', gestione: 'ordinaria', dal: '2026-01-01', al: '2026-12-31', nRate: 12, giorno: 10,
+    metodo: 'quota', scadenze, quote: Object.fromEntries(quote), importi: {}, preventivo: [], generatoIl: new Date().toISOString(),
+  } }];
+  const rataDi = {};
+  for (const [unitaId, annua] of quote) {
+    const rr = dividiInRate(annua, 12);
+    rataDi[unitaId] = rr;
+    rr.forEach((importo, i) => ops.push({ archivio: 'rate', record: {
+      condominioId: c.id, pianoId, unitaId, intestatario: 'proprietario', n: i + 1, scadenza: scadenze[i], importo,
+      descrizione: `Ordinario 2026 – rata ${i + 1}/12 (${mesi[i]} 2026)`, descrizioneBreve: `${mesi[i]} 2026`,
+    } }));
+  }
+  ops.push({ archivio: 'rate', record: { condominioId: c.id, pianoId: 'pregresso', unitaId: u.A4, intestatario: 'proprietario', n: 0, scadenza: '2025-12-31', importo: 15000, descrizione: 'Saldo pregresso (debito)', descrizioneBreve: 'saldo pregresso' } });
+  ops.push({ archivio: 'rate', record: { condominioId: c.id, pianoId: 'pregresso', unitaId: u.B2, intestatario: 'proprietario', n: 0, scadenza: '2025-12-31', importo: -8000, descrizione: 'Saldo pregresso (credito)', descrizioneBreve: 'saldo pregresso' } });
+  // Quante rate ha versato ciascuno (con bonifici trimestrali), più qualche caso particolare.
+  const versate = { A1: 11, A2: 9, A3: 11, A4: 11, B1: 11, B2: 11, B3: 6, B4: 12 };
+  let n = 0;
+  for (const [k, nr] of Object.entries(versate)) {
+    const rr = rataDi[u[k]];
+    for (let i = 0; i < nr; i += 3) {
+      const fino = Math.min(i + 3, nr);
+      let importo = rr.slice(i, fino).reduce((s, v) => s + v, 0);
+      if (k === 'B4' && fino === nr) importo += 5000; // 50 € in più: resta a credito
+      const contanti = k === 'A1';
+      n++;
+      ops.push({ archivio: 'incassi', record: {
+        condominioId: c.id, unitaId: u[k], intestatario: 'proprietario', soggettoId: null, data: scadenze[i].slice(0, 8) + '05', importo,
+        metodo: contanti ? 'cassa' : 'conto', mezzo: contanti ? 'Contanti' : 'Bonifico', rataScelta: null, numeroRicevuta: `${n}/2026`, note: '',
+      } });
+    }
+  }
+  await salvaInsieme(ops, 'Dati di prova');
 }

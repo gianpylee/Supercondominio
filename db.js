@@ -5,8 +5,8 @@
 import { uid, oraISO } from './util.js';
 
 const NOME_DB = 'super-condominio';
-const VERSIONE_DB = 2;
-export const VERSIONE_SCHEMA = 2;
+const VERSIONE_DB = 3;
+export const VERSIONE_SCHEMA = 3;
 
 // Archivi dati e loro indici.
 export const ARCHIVI = {
@@ -22,6 +22,11 @@ export const ARCHIVI = {
   pagamenti: ['condominioId', 'spesaId'],
   movimenti: ['condominioId'],
   allegati: ['condominioId'],
+  // fase 3
+  piani: ['condominioId'],
+  rate: ['condominioId', 'pianoId', 'unitaId'],
+  incassi: ['condominioId', 'unitaId'],
+  solleciti: ['condominioId', 'unitaId'],
 };
 // Archivi di cui nel registro si annota solo l'evento, non il contenuto (es. foto).
 const SENZA_CONTENUTO_NEL_REGISTRO = new Set(['allegati']);
@@ -184,7 +189,7 @@ export async function sostituisciTutto(obj) {
 }
 
 // Salva più record in un'unica operazione (o tutti o nessuno), ognuno con la sua riga di registro.
-// operazioni: [{ archivio, record }]
+// operazioni: [{ archivio, record }] oppure [{ archivio, elimina: id }]
 export async function salvaInsieme(operazioni, nota = '') {
   const db = await apri();
   const utente = await utenteCorrente(db);
@@ -192,8 +197,15 @@ export async function salvaInsieme(operazioni, nota = '') {
   const tx = db.transaction(nomi, 'readwrite');
   const ora = oraISO();
   const risultati = [];
-  for (const { archivio, record } of operazioni) {
+  for (const { archivio, record, elimina: daEliminare } of operazioni) {
     const st = tx.objectStore(archivio);
+    if (daEliminare) {
+      const prima = await promessa(st.get(daEliminare));
+      if (!prima) continue;
+      st.delete(daEliminare);
+      tx.objectStore('registro').put({ id: uid(), ts: ora, utente, azione: 'elimina', archivio, recordId: daEliminare, prima, dopo: null, nota });
+      continue;
+    }
     const nuovo = { ...record };
     let prima = null;
     if (nuovo.id) prima = (await promessa(st.get(nuovo.id))) || null;

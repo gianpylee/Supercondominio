@@ -171,3 +171,28 @@ table.tab { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .chip.piccolo { padding: 3px 8px; font-size: .8rem; }
 .stato-lettura { background: var(--blu-chiaro); color: var(--blu); padding: 8px 10px; border-radius: 8px; font-size: .92rem; }
 .letto { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: .95rem; }
+
+/* ---------- Fase 3 ---------- */
+.due-btn { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.due-btn .btn.grande { margin: 0; font-size: 1rem; text-align: center; }
+.numeri div { flex: 1; text-align: center; background: var(--blu-chiaro); border-radius: 10px; padding: 10px 4px; color: var(--blu); }
+.numeri div b { display: block; font-size: 1.15rem; }
+.numeri div span { font-size: .8rem; }
+.segmenti { display: flex; background: var(--bianco); border: 1px solid var(--bordo); border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.segmenti a { flex: 1; text-align: center; padding: 10px 6px; border-radius: 9px; text-decoration: none; color: var(--tenue); font-weight: 600; font-size: .95rem; }
+.segmenti a.attivo { background: var(--blu); color: #fff; }
+.grande-input { font-size: 1.6rem !important; font-weight: 700; text-align: right; }
+.testo-msg { white-space: pre-wrap; font: .88rem/1.4 system-ui, sans-serif; background: var(--sfondo); border-radius: 10px; padding: 10px; max-height: 40vh; overflow-y: auto; }
+.btn.wa { color: #128c4a; border-color: #b9e6c9; }
+.dialogo { max-height: 92vh; overflow-y: auto; }
+.tab .cella { width: 78px; font: inherit; padding: 6px; border: 1px solid var(--bordo); border-radius: 6px; text-align: right; }
+.tab .cella.larga { width: 100px; }
+.griglia-rate th { text-align: center; font-size: .75rem; }
+.griglia-scad { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.griglia-scad label { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--tenue); }
+.griglia-scad input { flex: 1; font: inherit; padding: 6px; border: 1px solid var(--bordo); border-radius: 6px; }
+.aiuto-box { background: var(--blu-chiaro); border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+.aiuto-box summary, details summary { cursor: pointer; color: var(--blu); font-weight: 600; padding: 6px 0; }
+.riga-ko td { color: var(--rosso); }
+tr.spenta { opacity: .5; }
+.estratto td { white-space: normal; vertical-align: top; }

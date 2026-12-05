@@ -1,4 +1,4 @@
-# Super condominio – fasi 1 e 2
+# Super condominio – fasi 1, 2 e 3
 
 Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
 In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
@@ -20,9 +20,17 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 - Conti: cassa, conto, anticipi da rimborsare; versamenti, prelievi, rimborsi, saldi iniziali
 - Riparto per unità al centesimo (metodo dei resti maggiori) con differenza residua visibile
 
+## Contenuto della fase 3
+- Piani rate (mensili di base): A quota annua per unità, B importo di ogni rata, C calcolo da preventivo per voce
+- Rate uguali con i centesimi di differenza sull'ultima rata
+- Saldi pregressi (debito/credito di partenza) per unità
+- Incasso al volo: il versamento copre prima la rata scaduta più vecchia; l'avanzo resta a credito
+- Ricevuta numerata come messaggio WhatsApp o email
+- Estratto conto per condòmino, elenco morosi, solleciti (1°, 2°, diffida) con storico
+
 ## Pubblicare su GitHub Pages
 1. Crea su GitHub un nuovo repository, per esempio `super-condominio`.
-2. Tocca "uploading an existing file", seleziona tutti i 18 file di questa cartella e premi "Commit changes".
+2. Tocca "uploading an existing file", seleziona tutti i 19 file di questa cartella e premi "Commit changes".
 3. Vai in Settings → Pages e scegli Branch `main`, cartella `/ (root)`, poi Save.
 4. Dopo un paio di minuti l'app è su `https://TUO-UTENTE.github.io/super-condominio/`.
 
@@ -39,6 +47,7 @@ Il telefono mostrerà "Nuova versione disponibile – tocca per aggiornare". I d
 - `ui.js` – funzioni di interfaccia condivise
 - `viste-contabili.js` – tabelle, voci, spese, pagamenti, conti, riparto, Registra al volo
 - `contabilita.js` – calcoli (riparto, ritenuta, saldi, abbinamenti)
+- `viste-quote.js` – piani rate, incassi, estratti conto, morosi e solleciti
 - `scanner.js`, `jsqr.js` – lettura foto, QR code e testo
 - `forms.js` – campi dei moduli e controlli
 - `db.js` – salvataggio dati (sarà sostituito da Supabase in futuro)

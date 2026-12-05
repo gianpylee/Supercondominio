@@ -13,10 +13,10 @@ import {
 
 // ---------- Dati ----------
 export async function caricaContabilita(c) {
-  const [unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori] = await Promise.all([
+  const [unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi] = await Promise.all([
     db.tutti('unita', 'condominioId', c.id), db.tutti('titolarita'), db.tutti('tabelle', 'condominioId', c.id),
     db.tutti('voci', 'condominioId', c.id), db.tutti('spese', 'condominioId', c.id), db.tutti('pagamenti', 'condominioId', c.id),
-    db.tutti('movimenti', 'condominioId', c.id), db.tutti('fornitori'),
+    db.tutti('movimenti', 'condominioId', c.id), db.tutti('fornitori'), db.tutti('incassi', 'condominioId', c.id),
   ]);
   unita.sort(ordinaUnita);
   const mappa = (a) => Object.fromEntries(a.map((x) => [x.id, x]));
@@ -24,7 +24,7 @@ export async function caricaContabilita(c) {
   for (const p of pagamenti) (pagPerSpesa[p.spesaId] ||= []).push(p);
   const statoDi = (s) => statoSpesa(s, pagPerSpesa[s.id] || []);
   return {
-    unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, pagPerSpesa, statoDi,
+    unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, pagPerSpesa, statoDi,
     U: mappa(unita), T: mappa(tabelle), V: mappa(voci), F: mappa(fornitori),
   };
 }
@@ -387,7 +387,7 @@ export function registraPagamento(c, d, s, { importo, allegatoDataUrl, dopo } = 
 
 // Se il pagamento in contanti supera la cassa, avvisa e chiede conferma (non blocca).
 async function avvisoCassa(d, importo, campo) {
-  const cassa = saldiConti(d.movimenti, d.pagamenti).cassa;
+  const cassa = saldiConti(d.movimenti, d.pagamenti, d.incassi).cassa;
   if (importo <= cassa) return {};
   const ok = await conferma({
     titolo: 'Contanti insufficienti in cassa',
@@ -426,13 +426,15 @@ function daA(tipo, conto) {
 
 export async function vistaConti(c) {
   const d = await caricaContabilita(c);
-  const saldi = saldiConti(d.movimenti, d.pagamenti);
+  const saldi = saldiConti(d.movimenti, d.pagamenti, d.incassi);
   const sp = Object.fromEntries(d.spese.map((s) => [s.id, s]));
   const voci = [
     ...d.movimenti.map((m) => ({ data: m.data, ts: m.creatoIl, testo: `${TIPI_MOV[m.tipo] || m.tipo}${m.descrizione ? ' – ' + m.descrizione : ''}`, m,
       eff: { cassa: (m.a === 'cassa' ? m.importo : 0) - (m.da === 'cassa' ? m.importo : 0), conto: (m.a === 'conto' ? m.importo : 0) - (m.da === 'conto' ? m.importo : 0), anticipi: m.a === 'amministratore' ? -m.importo : 0 } })),
     ...d.pagamenti.map((p) => ({ data: p.data, ts: p.creatoIl, testo: `Pagamento: ${sp[p.spesaId]?.descrizione || ''}`, p,
       eff: { cassa: p.metodo === 'cassa' ? -p.importo : 0, conto: p.metodo === 'conto' ? -p.importo : 0, anticipi: p.metodo === 'anticipo' ? p.importo : 0 } })),
+    ...d.incassi.map((i) => ({ data: i.data, ts: i.creatoIl, testo: `Incasso ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta + ' – ' : ''}${nomeUnita(d.U[i.unitaId])}${i.mezzo ? ' · ' + i.mezzo : ''}`, inc: i,
+      eff: { cassa: i.metodo === 'cassa' ? i.importo : 0, conto: i.metodo === 'conto' ? i.importo : 0, anticipi: 0 } })),
   ].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.ts || '').localeCompare(a.ts || ''));
   const filtro = stato.filtroConti || 'cassa';
   const mie = voci.filter((v) => v.eff[filtro]);
@@ -443,7 +445,7 @@ export async function vistaConti(c) {
       <button class="saldo ${filtro === 'anticipi' ? 'scelto' : ''}" data-f="anticipi"><span>Anticipi da rimborsarti</span><b>${euroDaCent(saldi.anticipi)}</b></button>
     </div>
     ${saldi.cassa < 0 ? '<div class="card avviso rosso">La cassa è negativa: manca un saldo iniziale o un prelievo.</div>' : ''}
-    <p class="tenue">Il saldo del conto qui è quello contabile (saldo iniziale e movimenti registrati). Incassi delle rate e riconciliazione con l'estratto conto arrivano nelle prossime fasi.</p>
+    <p class="tenue">Il saldo del conto qui è quello contabile (saldo iniziale, incassi, pagamenti e movimenti registrati). La riconciliazione con l'estratto conto della banca arriva nella fase 6.</p>
     <div class="azioni-griglia">
       <button class="btn" data-mov="versamento">Versa in banca</button><button class="btn" data-mov="prelievo">Preleva in cassa</button>
       <button class="btn" data-mov="rimborso">Rimborsa anticipi</button><button class="btn" data-mov="saldoIniziale">Saldo iniziale</button>
@@ -452,9 +454,10 @@ export async function vistaConti(c) {
     <div class="lista">${mie.map((v) => {
       const imp = v.eff[filtro];
       const stornabile = v.m && !v.m.stornoDi && !v.m.stornatoDa;
-      return `<div class="voce ${v.m?.stornatoDa || v.m?.stornoDi || v.p?.stornatoDa || v.p?.stornoDi ? 'spenta' : ''}">
+      return `<div class="voce ${v.m?.stornatoDa || v.m?.stornoDi || v.p?.stornatoDa || v.p?.stornoDi || v.inc?.stornatoDa || v.inc?.stornoDi ? 'spenta' : ''}">
         <b>${dataIT(v.data)}</b><span class="importo ${imp < 0 ? 'rosso-t' : 'verde-t'}">${imp > 0 ? '+' : ''}${euroDaCent(imp)}</span>
         <small>${esc(v.testo)}</small>${v.p ? `<a class="btn piccolo" href="#/spesa/${v.p.spesaId}">Apri spesa</a>` : ''}
+        ${v.inc ? `<a class="btn piccolo" href="#/estratto/${v.inc.unitaId}/${v.inc.intestatario || 'proprietario'}">Estratto conto</a>` : ''}
         ${stornabile ? `<button class="btn piccolo" data-storna="${v.m.id}">Storna</button>` : ''}</div>`;
     }).join('') || '<p class="tenue">Nessun movimento.</p>'}</div>`;
   $main.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { stato.filtroConti = b.dataset.f; ridisegna(); }));
@@ -536,7 +539,19 @@ export async function vistaRiparto(c) {
 
 const volo = { letto: null, foto: null, messaggio: '', testo: '' };
 
+const toggleRegistra = (modo) => `<div class="segmenti"><a href="#/registra" data-modo="pagamento" class="${modo === 'pagamento' ? 'attivo' : ''}">Paga una spesa</a>
+  <a href="#/registra" data-modo="incasso" class="${modo === 'incasso' ? 'attivo' : ''}">Incassa una quota</a></div>`;
+function collegaToggle() {
+  $main.querySelectorAll('[data-modo]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); stato.modoRegistra = a.dataset.modo; ridisegna(); }));
+}
+
 export async function vistaRegistra(c) {
+  if (stato.modoRegistra === 'incasso') {
+    const { vistaIncassa } = await import('./viste-quote.js');
+    await vistaIncassa(c, toggleRegistra('incasso'));
+    collegaToggle();
+    return;
+  }
   const d = await caricaContabilita(c);
   const condomini = (await db.tutti('condomini')).sort((a, b) => a.denominazione.localeCompare(b.denominazione));
   const candidati = d.spese.map((s) => ({ spesa: s, stato: d.statoDi(s), fornitore: d.F[s.fornitoreId] }));
@@ -553,7 +568,7 @@ export async function vistaRegistra(c) {
   const rigaSpesa = (x, extra = '') => `<div class="voce"><b>${esc(x.spesa.descrizione)}</b><span class="importo">${euroDaCent(x.stato.residuo)}</span>
       <small>${esc(nomeFornitore(x.fornitore))}${x.spesa.scadenza ? ' · scad. ' + dataIT(x.spesa.scadenza) : ''} · ${etichettaStato(x.stato.stato)}</small>${extra}
       <button class="btn primario piccolo" data-paga="${x.spesa.id}">Paga questa</button></div>`;
-  $main.innerHTML = `
+  $main.innerHTML = `${toggleRegistra('pagamento')}
     ${condomini.length > 1 ? `<div class="chips">${condomini.map((x) => `<button class="chip ${x.id === c.id ? 'scelto' : ''}" data-cond="${x.id}">${esc(x.denominazione)}</button>`).join('')}</div>` : ''}
     <div class="card">
       <h2>⚡ Registra al volo</h2>
@@ -575,6 +590,7 @@ export async function vistaRegistra(c) {
     <button class="btn pieno" id="b-nuova">+ Nuova spesa già pagata</button>
     <button class="btn pieno" id="b-nuova-dp">+ Nuova spesa da pagare</button>`;
 
+  collegaToggle();
   const fineRegistrazione = () => { Object.assign(volo, { letto: null, foto: null, messaggio: '' }); toast('Registrato ✓'); ridisegna(); };
   $main.querySelectorAll('[data-cond]').forEach((b) => (b.onclick = async () => { await scegliCondominio(b.dataset.cond); ridisegna(); }));
   $main.querySelectorAll('[data-imp]').forEach((b) => (b.onclick = () => { volo.letto.importo = +b.dataset.imp; ridisegna(); }));
@@ -669,7 +685,7 @@ function nuovaSpesaRapida(c, d, base, giaPagata, fotoDataUrl, dopo) {
 
 export async function riepilogoHome(c) {
   const d = await caricaContabilita(c);
-  const saldi = saldiConti(d.movimenti, d.pagamenti);
+  const saldi = saldiConti(d.movimenti, d.pagamenti, d.incassi);
   let nAperte = 0, daPagare = 0;
   const avvisi = [];
   for (const s of d.spese) {

@@ -7,13 +7,14 @@ import { caricaDatiProva } from './seed.js';
 import {
   vistaTabelle, vistaVoci, vistaSpese, vistaSpesa, vistaConti, vistaRiparto, vistaRegistra, riepilogoHome,
 } from './viste-contabili.js';
+import { vistaPiani, vistaPiano, vistaCondomini, vistaEstratto, vistaMorosi, riepilogoQuote } from './viste-quote.js';
 import { euroDaCent } from './util.js';
 import {
   stato, $main, $titolo, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, attiva, ordinaUnita, controlloQuote,
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.2.1';
+export const VERSIONE_APP = '0.3.0';
 
 // =============== Router ===============
 
@@ -34,6 +35,12 @@ const rotte = [
   [/^#\/tabelle$/, conCondominio(vistaTabelle), 'altro'],
   [/^#\/voci$/, conCondominio(vistaVoci), 'altro'],
   [/^#\/riparto$/, conCondominio(vistaRiparto), 'altro'],
+  // fase 3
+  [/^#\/piani$/, conCondominio(vistaPiani), 'altro'],
+  [/^#\/piano\/([\w-]+)$/, conCondominio(vistaPiano), 'altro'],
+  [/^#\/condomini$/, conCondominio(vistaCondomini), 'altro'],
+  [/^#\/estratto\/([\w-]+)\/(\w+)$/, conCondominio(vistaEstratto), 'altro'],
+  [/^#\/morosi$/, conCondominio(vistaMorosi), 'altro'],
 ];
 
 // Le schermate contabili richiedono un condominio selezionato.
@@ -46,6 +53,9 @@ async function vistaAltro() {
   const sb = await statoBackup();
   const voci = [
     ['#/anagrafiche/condominio', '🏢', 'Anagrafiche', 'Condominio, unità, soggetti, fornitori'],
+    ['#/condomini', '👥', 'Condòmini ed estratti conto', 'Saldo, rate, versamenti, promemoria'],
+    ['#/morosi', '⚠', 'Morosi e solleciti', 'Chi è in ritardo e da quanto'],
+    ['#/piani', '📅', 'Piani rate e preventivo', 'Quote in vigore o calcolate dal preventivo'],
     ['#/tabelle', '▦', 'Tabelle millesimali', 'Millesimi e parti uguali'],
     ['#/voci', '≡', 'Voci di bilancio', 'Con tabella di riparto e quota inquilino'],
     ['#/riparto', '÷', 'Riparto spese', 'Quanto spetta a ogni unità nel periodo'],
@@ -109,6 +119,10 @@ async function vistaHome(c) {
   }
   const rc = await riepilogoHome(c);
   avvisi.push(...rc.avvisi);
+  const rq = await riepilogoQuote(c);
+  if (rq.nMorosi) avvisi.unshift(['rosso', `${rq.nMorosi} posizioni morose per ${euroDaCent(rq.morosita)}.`, '#/morosi', 'Vedi']);
+  if (rc.saldi.anticipi > 0) avvisi.push(['giallo', `Anticipi da rimborsarti: ${euroDaCent(rc.saldi.anticipi)}.`, '#/conti', 'Conti']);
+  if (!rq.nPiani) avvisi.push(['giallo', 'Nessun piano rate: registra le quote in vigore.', '#/piani', 'Crea']);
   for (const u of unita.sort(ordinaUnita)) {
     const m = controlloQuote(titC.filter((t) => t.unitaId === u.id));
     if (m.length) avvisi.push(['giallo', `${nomeUnita(u)}: ${m.join('; ')}.`, `#/unita/${u.id}`, 'Apri']);
@@ -130,17 +144,19 @@ async function vistaHome(c) {
         <a href="#/anagrafiche/fornitori"><b>${fornitori.length}</b><span>fornitori</span></a>
       </div>
     </div>
-    <a class="btn primario pieno grande" href="#/registra">⚡ Registra al volo</a>
+    <div class="due-btn"><a class="btn primario grande" href="#/registra" data-modo-home="pagamento">⚡ Paga una spesa</a>
+      <a class="btn primario grande" href="#/registra" data-modo-home="incasso">💶 Incassa una quota</a></div>
     <div class="numeri riepilogo-conti">
       <a href="#/conti"><b>${euroDaCent(rc.saldi.cassa)}</b><span>in cassa</span></a>
       <a href="#/spese"><b>${euroDaCent(rc.daPagare)}</b><span>da pagare (${rc.nAperte})</span></a>
-      <a href="#/conti"><b>${euroDaCent(rc.saldi.anticipi)}</b><span>anticipi tuoi</span></a>
+      <a href="#/morosi"><b class="${rq.morosita ? 'rosso-t' : ''}">${euroDaCent(rq.morosita)}</b><span>morosità</span></a>
     </div>
     <h3 class="titolo-sez">Avvisi</h3>
     ${avvisi.length ? avvisi.map(([col, txt, link, etichetta]) => `
       <div class="card avviso ${col}"><span>${esc(txt)}</span>${link ? `<a class="btn piccolo" href="${link}">${etichetta}</a>` : ''}</div>`).join('')
       : '<div class="card avviso verde">Tutto in ordine.</div>'}
   `;
+  $main.querySelectorAll('[data-modo-home]').forEach((a) => (a.onclick = () => { stato.modoRegistra = a.dataset.modoHome; stato.incassoConto = null; }));
 }
 
 // =============== ANAGRAFICHE ===============
@@ -405,10 +421,11 @@ function modificaFornitore(f) {
 const NOMI_ARCHIVI = {
   condomini: 'Condominio', unita: 'Unità', soggetti: 'Soggetto', titolarita: 'Titolarità', fornitori: 'Fornitore',
   tabelle: 'Tabella millesimale', voci: 'Voce di bilancio', spese: 'Spesa', pagamenti: 'Pagamento', movimenti: 'Movimento', allegati: 'Foto',
+  piani: 'Piano rate', rate: 'Rata', incassi: 'Incasso', solleciti: 'Sollecito',
 };
 const NOMI_AZIONI = { crea: 'Creato', modifica: 'Modificato', elimina: 'Eliminato', backup: 'Backup', ripristino: 'Ripristino' };
 const ETICHETTE = Object.fromEntries(Object.entries(SCHEMI).map(([a, sch]) => [a, Object.fromEntries(sch.filter((x) => x.k).map((x) => [x.k, x.l]))]));
-const NASCOSTI = new Set(['id', 'creatoIl', 'modificatoIl', 'condominioId', 'unitaId', 'spesaId', 'allegatoId', 'voceId', 'tabellaId', 'fornitoreId', 'stornoDi', 'stornatoDa']);
+const NASCOSTI = new Set(['id', 'creatoIl', 'modificatoIl', 'condominioId', 'unitaId', 'spesaId', 'allegatoId', 'voceId', 'tabellaId', 'fornitoreId', 'stornoDi', 'stornatoDa', 'pianoId', 'rataScelta', 'soggettoId']);
 Object.assign(ETICHETTE, {
   spese: { data: 'Data', descrizione: 'Descrizione', imponibile: 'Imponibile', iva: 'IVA', totale: 'Totale', ritenuta: 'Ritenuta', aliquotaRitenuta: 'Aliquota ritenuta',
     gestione: 'Gestione', scadenza: 'Scadenza', codiceAvviso: 'Codice avviso', numeroDocumento: 'Numero', note: 'Note', annullata: 'Annullata', motivoAnnullamento: 'Motivo' },
@@ -432,6 +449,7 @@ function mostraValore(k, v, sog) {
   if (Array.isArray(v)) return `elenco di ${v.length} righe`;
   if (k === 'quota' || k === 'aliquotaRitenuta' || k === 'percInquilino') return percIT(v);
   if (['totale', 'imponibile', 'iva', 'ritenuta', 'importo'].includes(k)) return euroDaCent(v);
+  if (k.startsWith('quote.')) return euroDaCent(v);
   if (k === 'dataUrl') return '(foto)';
   if (k === 'soggettoId') return nomeSoggetto(sog[v]);
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return dataIT(v);
@@ -455,6 +473,10 @@ async function vistaRegistro() {
     if (r.archivio === 'pagamenti') return `${euroDaCent(x.importo)} · ${x.metodo}`;
     if (r.archivio === 'movimenti') return `${x.tipo} · ${euroDaCent(x.importo)}`;
     if (r.archivio === 'allegati') return 'Foto ricevuta';
+    if (r.archivio === 'piani') return x.nome;
+    if (r.archivio === 'rate') return `${x.descrizione || ''} · ${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
+    if (r.archivio === 'incassi') return `${x.numeroRicevuta ? 'Ric. ' + x.numeroRicevuta + ' · ' : ''}${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
+    if (r.archivio === 'solleciti') return `${x.livello} · ${nomeUnita(un[x.unitaId])}`;
     return '';
   };
   const limite = stato.limiteRegistro || 100;
@@ -538,7 +560,7 @@ async function vistaBackup() {
     </div>
     <div class="card">
       <h3>Esporta backup</h3>
-      <p class="tenue">Il file contiene tutti i dati: ${conta.condomini} condomini, ${conta.unita} unità, ${conta.soggetti} soggetti, ${conta.fornitori} fornitori, ${conta.spese || 0} spese, ${conta.pagamenti || 0} pagamenti, ${conta.allegati || 0} foto, ${conta.registro} righe di registro.</p>
+      <p class="tenue">Il file contiene tutti i dati: ${conta.condomini} condomini, ${conta.unita} unità, ${conta.soggetti} soggetti, ${conta.fornitori} fornitori, ${conta.spese || 0} spese, ${conta.pagamenti || 0} pagamenti, ${conta.rate || 0} rate, ${conta.incassi || 0} incassi, ${conta.allegati || 0} foto, ${conta.registro} righe di registro.</p>
       ${condivisibile ? '<button class="btn primario pieno" id="b-cond">Condividi (Drive, email, WhatsApp…)</button>' : ''}
       <button class="btn ${condivisibile ? '' : 'primario'} pieno" id="b-scarica">Salva nel telefono (Download)</button>
     </div>

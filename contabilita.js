@@ -87,7 +87,7 @@ export function ripartoSpesa(spesa, tabella, unita, titolarita, voce) {
 
 // ---------- Conti: cassa, conto, anticipi dell'amministratore ----------
 // Movimenti: { da: 'cassa'|'conto'|'esterno'|'amministratore', a: ..., importo } (storni con importo negativo).
-export function saldiConti(movimenti, pagamenti) {
+export function saldiConti(movimenti, pagamenti, incassi = []) {
   const s = { cassa: 0, conto: 0, anticipi: 0 };
   for (const m of movimenti) {
     if (m.a in s) s[m.a] += m.importo;
@@ -98,6 +98,10 @@ export function saldiConti(movimenti, pagamenti) {
     if (p.metodo === 'cassa') s.cassa -= p.importo;
     else if (p.metodo === 'conto') s.conto -= p.importo;
     else if (p.metodo === 'anticipo') s.anticipi += p.importo; // debito del condominio verso l'amministratore
+  }
+  for (const i of incassi) {
+    if (i.metodo === 'cassa') s.cassa += i.importo;
+    else if (i.metodo === 'conto') s.conto += i.importo;
   }
   return s;
 }
@@ -138,4 +142,94 @@ export function abbinamenti(letto, candidati) {
     if (punti > 0) out.push({ ...c, punti, motivi });
   }
   return out.sort((a, b) => b.punti - a.punti || (a.spesa.scadenza || '').localeCompare(b.spesa.scadenza || ''));
+}
+
+// =============== FASE 3: rate, incassi, morosità ===============
+
+// Divide una quota in n rate uguali; i centesimi di differenza vanno sull'ultima rata.
+export function dividiInRate(quota, n) {
+  if (n <= 0) return [];
+  const base = Math.trunc(quota / n);
+  const rate = Array(n).fill(base);
+  rate[n - 1] = quota - base * (n - 1);
+  return rate;
+}
+
+const giorniNelMese = (a, m) => new Date(a, m + 1, 0).getDate(); // m: 0-11
+// Scadenze: n rate a partire dal mese di "dal", ogni "passo" mesi, nel giorno indicato (o l'ultimo del mese).
+export function generaScadenze(dal, n, giorno = 10, passo = null) {
+  const p = passo || (12 % n === 0 ? 12 / n : 1);
+  const [a0, m0] = dal.split('-').map(Number);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const tot = (m0 - 1) + i * p;
+    const a = a0 + Math.floor(tot / 12), m = tot % 12;
+    const g = Math.min(giorno, giorniNelMese(a, m));
+    out.push(`${a}-${String(m + 1).padStart(2, '0')}-${String(g).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+// Quote annue per unità da un preventivo per voce. Restituisce Map(unitaId -> {prop, inq}) e la quadratura.
+// voceInfo: [{ importo, tabella, percInquilino }]; conInquilino: Set di unità con inquilino attivo.
+export function quoteDaPreventivo(voceInfo, conInquilino) {
+  const out = new Map();
+  let totale = 0, ripartito = 0;
+  const nonRipartite = [];
+  for (const v of voceInfo) {
+    if (!v.importo) continue;
+    totale += v.importo;
+    const pesi = pesiTabella(v.tabella);
+    if (!pesi.length) { nonRipartite.push(v); continue; }
+    const { quote } = ripartisci(v.importo, pesi);
+    for (const [uid, q] of quote) {
+      const inq = conInquilino.has(uid) && v.percInquilino ? percentualeDi(q, v.percInquilino) : 0;
+      const o = out.get(uid) || { prop: 0, inq: 0 };
+      o.prop += q - inq; o.inq += inq; out.set(uid, o);
+      ripartito += q;
+    }
+  }
+  return { quote: out, totale, ripartito, residuo: totale - ripartito, nonRipartite };
+}
+
+// Abbinamento incassi -> rate per un "conto" (unità + intestatario).
+// Gli incassi stornati e i loro storni si annullano e non entrano. Le rate negative (crediti pregressi) valgono come versamenti.
+// Ogni versamento copre prima l'eventuale rata scelta, poi le rate dalla scadenza più vecchia. L'avanzo è credito.
+export function allocaIncassi(rate, incassi) {
+  const positive = rate.filter((r) => r.importo > 0)
+    .sort((a, b) => a.scadenza.localeCompare(b.scadenza) || (a.n || 0) - (b.n || 0));
+  const pagato = new Map(positive.map((r) => [r.id, 0]));
+  const residuo = (r) => r.importo - pagato.get(r.id);
+  const fonti = [
+    ...rate.filter((r) => r.importo < 0).map((r) => ({ id: r.id, data: r.scadenza, importo: -r.importo, ts: '' })),
+    ...incassi.filter((i) => !i.stornatoDa && !i.stornoDi).map((i) => ({ id: i.id, data: i.data, importo: i.importo, ts: i.creatoIl || '', scelta: i.rataScelta })),
+  ].sort((a, b) => a.data.localeCompare(b.data) || a.ts.localeCompare(b.ts));
+  const perFonte = new Map();
+  let credito = 0;
+  for (const f of fonti) {
+    let resto = f.importo;
+    const dett = [];
+    const metti = (r) => { const x = Math.min(resto, residuo(r)); if (x > 0) { pagato.set(r.id, pagato.get(r.id) + x); resto -= x; dett.push({ rataId: r.id, importo: x }); } };
+    if (f.scelta) { const r = positive.find((y) => y.id === f.scelta); if (r) metti(r); }
+    for (const r of positive) { if (resto <= 0) break; metti(r); }
+    credito += resto;
+    perFonte.set(f.id, { coperte: dett, avanzo: resto });
+  }
+  return { pagato, credito, perFonte };
+}
+
+// Situazione di un conto ad una data: scaduto non pagato, giorni di ritardo, da scadere, credito.
+export function situazione(rate, incassi, al) {
+  const { pagato, credito, perFonte } = allocaIncassi(rate, incassi);
+  let scaduto = 0, daScadere = 0, primaScaduta = null, dovuto = 0;
+  for (const r of rate) {
+    if (r.importo <= 0) continue;
+    dovuto += r.importo;
+    const res = r.importo - (pagato.get(r.id) || 0);
+    if (res <= 0) continue;
+    if (r.scadenza <= al) { scaduto += res; if (!primaScaduta || r.scadenza < primaScaduta) primaScaduta = r.scadenza; }
+    else daScadere += res;
+  }
+  const versato = incassi.filter((i) => !i.stornatoDa && !i.stornoDi).reduce((s, i) => s + i.importo, 0);
+  return { pagato, credito, perFonte, scaduto, daScadere, primaScaduta, dovuto, versato };
 }
