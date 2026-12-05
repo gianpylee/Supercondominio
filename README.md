@@ -1,0 +1,34 @@
+# Super condominio – fase 1
+
+Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
+In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
+
+## Contenuto della fase 1
+- Anagrafiche: condominio, unità, soggetti (con titolarità e storico), fornitori
+- Controlli: codice fiscale, partita IVA, IBAN, email, quote di proprietà al 100%, doppioni
+- Registro modifiche non cancellabile (chi, quando, valore prima e dopo)
+- Backup a richiesta (condividi o salva) e ripristino con anteprima
+- Avviso quando ci sono modifiche non salvate in un backup
+- Condominio di prova "Condominio Via Roma 10" con dati inventati
+
+## Pubblicare su GitHub Pages
+1. Crea su GitHub un nuovo repository, per esempio `super-condominio`.
+2. Tocca "uploading an existing file", seleziona tutti i 13 file di questa cartella e premi "Commit changes".
+3. Vai in Settings → Pages e scegli Branch `main`, cartella `/ (root)`, poi Save.
+4. Dopo un paio di minuti l'app è su `https://TUO-UTENTE.github.io/super-condominio/`.
+
+## Installarla su Android
+Apri l'indirizzo con Chrome → menu ⋮ → "Aggiungi a schermata Home" (o "Installa app").
+
+## Aggiornare l'app
+Quando carichi file nuovi, cambia il numero `VERSIONE` in `sw.js`.
+Il telefono mostrerà "Nuova versione disponibile – tocca per aggiornare". I dati non vengono toccati.
+
+## Struttura (tutti i file nella stessa cartella)
+- `index.html`, `app.css` – interfaccia
+- `app.js` – schermate
+- `forms.js` – campi dei moduli e controlli
+- `db.js` – salvataggio dati (sarà sostituito da Supabase in futuro)
+- `util.js` – date, importi in centesimi, verifiche CF/P.IVA/IBAN
+- `seed.js` – dati di prova
+- `sw.js`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`, `maskable-512.png` – installazione e funzionamento offline

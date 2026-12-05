@@ -1,0 +1,92 @@
+// Condominio di prova con dati inventati (codici fiscali, P.IVA e IBAN sono fittizi,
+// con cifre di controllo valide solo per far funzionare le verifiche).
+
+import { salva } from './db.js';
+
+const N = 'Dati di prova';
+
+export async function caricaDatiProva() {
+  const c = await salva('condomini', {
+    denominazione: 'Condominio Via Roma 10',
+    indirizzo: 'Via Roma 10', cap: '00100', comune: 'Comune di Esempio', provincia: 'EE',
+    codiceFiscale: '97123456788',
+    iban: 'IT33X9999901600000000123456', banca: 'Banca di Prova – Filiale 1',
+    catasto: { comune: 'Comune di Esempio', sezione: '', foglio: '12', particella: '345' },
+    dataNomina: '2026-01-15', scadenzaMandato: '2027-01-15',
+    note: 'Condominio di esempio per i test.',
+  }, N);
+
+  const unitaDef = [
+    ['A', 'T', '1', 'A/2', '1', 78], ['A', 'T', '2', 'A/2', '2', 65], ['A', '1', '3', 'A/2', '3', 90], ['A', '1', '4', 'A/2', '4', 72],
+    ['B', 'T', '1', 'C/1', '5', 55], ['B', '1', '2', 'A/2', '6', 85], ['B', '1', '3', 'A/2', '7', 70], ['B', '2', '4', 'A/2', '8', 95],
+  ];
+  const u = {};
+  for (const [scala, piano, interno, categoria, sub, mq] of unitaDef) {
+    const r = await salva('unita', {
+      condominioId: c.id, scala, piano, interno, categoria,
+      catasto: { foglio: '12', particella: '345', subalterno: sub }, superficie: mq,
+      descrizione: categoria === 'C/1' ? 'Negozio' : 'Appartamento', note: '',
+    }, N);
+    u[scala + interno] = r.id;
+  }
+
+  const sogDef = {
+    rossi: ['Rossi', 'Mario', 'RSSMRA65A01X000A'], bianchi: ['Bianchi', 'Laura', 'BNCLRA70B41X000F'],
+    verdi: ['Verdi', 'Giuseppe', 'VRDGPP58C12X000L'], russo: ['Russo', 'Anna', 'RSSNNA80D45X000J'],
+    ferrari: ['Ferrari', 'Luca', 'FRRLCU75E10X000C'], esposito: ['Esposito', 'Giulia', 'SPSGLI82H50X000W'],
+    romano: ['Romano', 'Paolo', 'RMNPLA60L15X000N'], colombo: ['Colombo', 'Sara', 'CLMSRA88M60X000H'],
+    ricci: ['Ricci', 'Marco', 'RCCMRC90P20X000L'], marino: ['Marino', 'Elena', 'MRNLNE92R55X000I'],
+    greco: ['Greco', 'Franco', 'GRCFNC40S10X000I'], bruno: ['Bruno', 'Chiara', 'BRNCHR68T50X000L'],
+  };
+  const s = {};
+  let n = 0;
+  for (const [k, [cognome, nome, cf]] of Object.entries(sogDef)) {
+    n++;
+    const digitale = n % 3 !== 0;
+    const r = await salva('soggetti', {
+      tipo: 'fisica', cognome, nome, ragioneSociale: '', codiceFiscale: cf, partitaIva: '',
+      residenza: `Via Esempio ${n}, 00100 Comune di Esempio`,
+      telefono: `333 000 00${String(n).padStart(2, '0')}`, email: `${k}@esempio.it`,
+      pec: n % 4 === 0 ? `${k}@pec.esempio.it` : '',
+      consensoDigitale: digitale, dataConsenso: digitale ? '2026-02-01' : '', note: '',
+    }, N);
+    s[k] = r.id;
+  }
+
+  const tit = [
+    ['A1', 'rossi', 'proprietario', 10000, '2010-05-01', ''],
+    ['A2', 'bianchi', 'proprietario', 5000, '2015-09-10', ''],
+    ['A2', 'verdi', 'proprietario', 5000, '2015-09-10', ''],
+    ['A3', 'russo', 'proprietario', 10000, '2012-02-20', ''],
+    ['A3', 'ricci', 'inquilino', null, '2025-03-01', ''],
+    ['A4', 'ferrari', 'proprietario', 10000, '2018-07-01', ''],
+    ['B1', 'esposito', 'proprietario', 10000, '2016-01-15', ''],
+    ['B1', 'marino', 'inquilino', null, '2024-10-01', ''],
+    ['B2', 'bruno', 'nudo proprietario', 10000, '2020-04-01', ''],
+    ['B2', 'greco', 'usufruttuario', 10000, '2020-04-01', ''],
+    ['B3', 'romano', 'proprietario', 10000, '2008-03-12', ''],
+    ['B4', 'rossi', 'proprietario', 10000, '2014-01-01', '2024-06-30'],
+    ['B4', 'colombo', 'proprietario', 10000, '2024-07-01', ''],
+  ];
+  for (const [un, so, ruolo, quota, dal, al] of tit) {
+    await salva('titolarita', { unitaId: u[un], soggettoId: s[so], ruolo, quota, dal, al }, N);
+  }
+
+  const forn = [
+    ['Pulizie Splendor Srl', '01234567897', 'impresa', 'ordinario', true, 400, 'Pulizia scale settimanale', '2027-12-31'],
+    ['Ascensori Alto Snc', '02345678904', 'impresa', 'ordinario', true, 400, 'Manutenzione ascensore scala A e B', '2027-03-31'],
+    ['Studio Tecnico Ing. Neri', '03456789019', 'professionista', 'ordinario', true, 2000, 'Incarico verifiche strutturali', ''],
+    ['Energia Esempio Spa', '04567890126', 'utenza', 'ordinario', false, null, 'Fornitura luce parti comuni', ''],
+    ['Acquedotto Esempio Spa', '05678901231', 'utenza', 'ordinario', false, null, 'Fornitura acqua', ''],
+  ];
+  for (const [rs, piva, tipo, regime, rit, aliq, contratto, scad] of forn) {
+    await salva('fornitori', {
+      ragioneSociale: rs, partitaIva: piva, codiceFiscale: piva, tipo, regimeFiscale: regime,
+      soggettoRitenuta: rit, aliquotaRitenuta: aliq,
+      indirizzo: 'Via dei Fornitori 1, 00100 Comune di Esempio', telefono: '06 0000000',
+      email: 'info@' + rs.split(' ')[0].toLowerCase() + '.it', pec: '', iban: 'IT77X9999901600000000654321',
+      contratto, scadenzaContratto: scad, note: '',
+    }, N);
+  }
+  return c;
+}
