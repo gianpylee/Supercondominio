@@ -1,7 +1,10 @@
 // Condominio di prova con dati inventati (codici fiscali, P.IVA e IBAN sono fittizi,
 // con cifre di controllo valide solo per far funzionare le verifiche).
 
-import { salva } from './db.js';
+import { salva, salvaInsieme, tutti } from './db.js';
+import { uid } from './util.js';
+import { ritenutaDa } from './contabilita.js';
+import { creaVociStandard } from './viste-contabili.js';
 
 const N = 'Dati di prova';
 
@@ -88,5 +91,59 @@ export async function caricaDatiProva() {
       contratto, scadenzaContratto: scad, note: '',
     }, N);
   }
+  await caricaProvaFase2(c);
   return c;
+}
+
+// Fase 2: tabelle millesimali, voci, spese, pagamenti e movimenti del condominio di prova.
+export async function caricaProvaFase2(c) {
+  const unita = await tutti('unita', 'condominioId', c.id);
+  const u = Object.fromEntries(unita.map((x) => [x.scala + x.interno, x.id]));
+  const tab = (nome, valori) => ({
+    id: uid(), condominioId: c.id, nome, criterio: 'millesimi', note: '',
+    quote: Object.entries(valori).filter(([k]) => u[k]).map(([k, m]) => ({ unitaId: u[k], mill: m })),
+  });
+  const tabelle = [
+    tab('Proprietà generale', { A1: 120500, A2: 98250, A3: 140000, A4: 112750, B1: 95000, B2: 135500, B3: 118000, B4: 180000 }),
+    tab('Scala A', { A1: 230000, A2: 190000, A3: 315000, A4: 265000 }),
+    tab('Scala B', { B1: 180000, B2: 260000, B3: 220000, B4: 340000 }),
+    tab('Ascensore', { A3: 190000, A4: 160000, B2: 200000, B3: 180000, B4: 270000 }),
+  ];
+  await salvaInsieme(tabelle.map((record) => ({ archivio: 'tabelle', record })), N);
+  await creaVociStandard(c, tabelle);
+  const voci = await tutti('voci', 'condominioId', c.id);
+  const V = (nome) => voci.find((v) => v.nome === nome);
+  const forn = await tutti('fornitori');
+  const F = (inizio) => forn.find((f) => f.ragioneSociale.startsWith(inizio));
+
+  const ops = [];
+  const spesa = (data, fornitore, voce, descrizione, { imponibile = null, iva = null, totale = null, scadenza = '', codiceAvviso = '' }, pagamenti = []) => {
+    const f = fornitore ? F(fornitore) : null;
+    const v = V(voce);
+    const tot = totale ?? imponibile + (iva || 0);
+    const rit = f?.soggettoRitenuta ? ritenutaDa(imponibile, f.aliquotaRitenuta) : 0;
+    const id = uid();
+    ops.push({ archivio: 'spese', record: {
+      id, condominioId: c.id, data, fornitoreId: f?.id || '', voceId: v.id, tabellaId: '', descrizione, imponibile, iva, totale: tot,
+      ritenuta: rit, aliquotaRitenuta: f?.soggettoRitenuta ? f.aliquotaRitenuta : null, gestione: v.tipo, scadenza, codiceAvviso, numeroDocumento: '', note: '',
+    } });
+    for (const [dataPag, importo, metodo, mezzo] of pagamenti) {
+      ops.push({ archivio: 'pagamenti', record: { condominioId: c.id, spesaId: id, data: dataPag, importo: importo ?? tot - rit, metodo, mezzo, note: '' } });
+    }
+  };
+  for (const [m, nomeMese] of [['01', 'gennaio'], ['02', 'febbraio'], ['03', 'marzo']]) {
+    spesa(`2026-${m}-28`, 'Pulizie', 'Pulizia parti comuni', `Pulizia scale ${nomeMese} 2026`, { imponibile: 25000, iva: 5500 },
+      [[`2026-${String(+m + 1).padStart(2, '0')}-10`, null, 'conto', 'Bonifico']]);
+  }
+  spesa('2026-06-20', 'Acquedotto', 'Acqua', 'Bolletta acqua 1° sem. 2026', { totale: 9510 }, [['2026-07-05', null, 'cassa', 'Contanti']]);
+  spesa('2026-06-30', null, 'Spese bancarie e postali', 'Spese tenuta conto 1° sem.', { totale: 1250 }, [['2026-06-30', null, 'conto', 'Addebito diretto (SDD)']]);
+  spesa('2026-09-05', 'Energia', 'Energia elettrica parti comuni', 'Bolletta luce lug–ago 2026', { totale: 12890 }, [['2026-09-28', null, 'anticipo', 'pagoPA / bollettino in posta']]);
+  spesa('2026-07-15', 'Studio Tecnico', 'Lavori straordinari', 'Verifica strutturale balconi', { imponibile: 100000, iva: 22000 }, [['2026-08-01', null, 'conto', 'Bonifico']]);
+  spesa('2026-07-31', 'Ascensori', 'Ascensore – manutenzione', 'Manutenzione ascensore 2° sem. 2026', { imponibile: 60000, iva: 13200, scadenza: '2026-09-30' },
+    [['2026-09-25', 40000, 'conto', 'Bonifico']]);
+  spesa('2026-10-20', 'Acquedotto', 'Acqua', 'Bolletta acqua lug–set 2026', { totale: 8745, scadenza: '2026-11-20', codiceAvviso: '302000000000874512' });
+  spesa('2026-11-05', 'Energia', 'Energia elettrica parti comuni', 'Bolletta luce set–ott 2026', { totale: 14230, scadenza: '2026-12-10', codiceAvviso: '301000000012345678' });
+  ops.push({ archivio: 'movimenti', record: { condominioId: c.id, tipo: 'saldoIniziale', da: 'esterno', a: 'conto', data: '2026-01-01', importo: 850000, descrizione: 'Saldo al 1° gennaio' } });
+  ops.push({ archivio: 'movimenti', record: { condominioId: c.id, tipo: 'saldoIniziale', da: 'esterno', a: 'cassa', data: '2026-01-01', importo: 15000, descrizione: 'Contanti al 1° gennaio' } });
+  await salvaInsieme(ops, N);
 }

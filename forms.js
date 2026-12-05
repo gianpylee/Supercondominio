@@ -100,7 +100,7 @@ function scriviPercorso(obj, k, v) {
 
 function valoreVisibile(c, v) {
   if (v == null) return '';
-  if (c.t === 'perc') return (v / 100).toFixed(2).replace('.', ',');
+  if (c.t === 'perc' || c.t === 'euro') return (v / 100).toFixed(2).replace('.', ',');
   if (c.t === 'iban') return formattaIBAN(v);
   return v;
 }
@@ -108,6 +108,7 @@ function valoreVisibile(c, v) {
 export function disegnaCampi(schema, record) {
   return schema.map((c) => {
     if (c.sezione) return `<h3 class="sez-form">${esc(c.sezione)}</h3>`;
+    if (c.html) return c.html;
     let v = leggiPercorso(record, c.k);
     if (v === undefined && c.pred !== undefined) v = c.pred;
     const id = 'f_' + c.k.replace(/\./g, '_');
@@ -123,7 +124,7 @@ export function disegnaCampi(schema, record) {
       return `<label class="campo check" data-campo="${esc(c.k)}"><input type="checkbox" ${attr} ${v ? 'checked' : ''}> <span>${lab}</span></label>`;
     } else {
       const type = { date: 'date', email: 'email', tel: 'tel' }[c.t] || 'text';
-      const im = c.inputmode || ({ int: 'numeric', perc: 'decimal', piva: 'numeric' }[c.t] || '');
+      const im = c.inputmode || ({ int: 'numeric', perc: 'decimal', euro: 'decimal', piva: 'numeric' }[c.t] || '');
       const extra = `${im ? `inputmode="${im}"` : ''} ${c.max ? `maxlength="${c.max}"` : ''} ${['cf', 'iban'].includes(c.t) || c.maiuscolo ? 'autocapitalize="characters"' : ''}`;
       input = `<input type="${type}" ${attr} value="${esc(valoreVisibile(c, v))}" ${extra} autocomplete="off">`;
     }
@@ -137,16 +138,16 @@ export function leggiCampi(schema, form, base = {}) {
   const errori = {};
   const grezzi = {};
   for (const c of schema) {
-    if (c.sezione) continue;
+    if (c.sezione || c.html) continue;
     const el = form.querySelector(`[name="${CSS.escape(c.k)}"]`);
     grezzi[c.k] = c.t === 'check' ? el.checked : el.value.trim();
   }
   for (const c of schema) {
-    if (c.sezione) continue;
+    if (c.sezione || c.html) continue;
     const g = grezzi[c.k];
     const visibile = !c.se || c.se(grezzi);
     let v;
-    if (!visibile) v = c.t === 'check' ? false : (c.t === 'perc' || c.t === 'int' ? null : '');
+    if (!visibile) v = c.t === 'check' ? false : (['perc', 'int', 'euro'].includes(c.t) ? null : '');
     else if (c.t === 'check') v = g;
     else if (c.t === 'int') {
       v = g === '' ? null : Number(g);
@@ -154,6 +155,10 @@ export function leggiCampi(schema, form, base = {}) {
     } else if (c.t === 'perc') {
       v = g === '' ? null : centDaTesto(g);
       if (g !== '' && (Number.isNaN(v) || v <= 0 || v > 10000)) errori[c.k] = 'Percentuale tra 0,01 e 100,00';
+    } else if (c.t === 'euro') {
+      v = g === '' ? null : centDaTesto(g);
+      if (g !== '' && Number.isNaN(v)) errori[c.k] = 'Importo non valido (es. 1234,56)';
+      else if (v != null && c.positivo && v <= 0) errori[c.k] = 'L\'importo deve essere maggiore di zero';
     } else if (c.t === 'cf') {
       v = g.toUpperCase();
       if (v && !controllaCodiceFiscale(v)) errori[c.k] = 'Codice fiscale non valido';
@@ -177,12 +182,12 @@ export function leggiCampi(schema, form, base = {}) {
 export function aggiornaVisibilita(schema, form) {
   const grezzi = {};
   for (const c of schema) {
-    if (c.sezione) continue;
+    if (c.sezione || c.html) continue;
     const el = form.querySelector(`[name="${CSS.escape(c.k)}"]`);
     grezzi[c.k] = c.t === 'check' ? el.checked : el.value;
   }
   for (const c of schema) {
-    if (c.sezione || !c.se) continue;
+    if (c.sezione || c.html || !c.se) continue;
     const box = form.querySelector(`[data-campo="${CSS.escape(c.k)}"]`);
     box.hidden = !c.se(grezzi);
   }

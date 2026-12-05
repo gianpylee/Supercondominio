@@ -1,130 +1,60 @@
-// Super condominio – fase 1: anagrafiche, registro modifiche, backup.
+// Super condominio – fase 1 (anagrafiche, registro, backup) e fase 2 (tabelle, voci, spese, pagamenti, conti, riparto, Registra al volo).
 
 import * as db from './db.js';
 import { esc, dataIT, dataOraIT, giorniTra, oggi, percIT, formattaIBAN } from './util.js';
 import { SCHEMI, RUOLI, disegnaCampi, leggiCampi, aggiornaVisibilita, mostraErrori, leggiPercorso } from './forms.js';
 import { caricaDatiProva } from './seed.js';
+import {
+  vistaTabelle, vistaVoci, vistaSpese, vistaSpesa, vistaConti, vistaRiparto, vistaRegistra, riepilogoHome,
+} from './viste-contabili.js';
+import { euroDaCent } from './util.js';
+import {
+  stato, $main, $titolo, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, attiva, ordinaUnita, controlloQuote,
+  condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
+} from './ui.js';
 
-export const VERSIONE_APP = '0.1.1';
-
-const stato = { condominioId: null, ricerca: {} };
-const $main = document.getElementById('main');
-const $titolo = document.getElementById('titolo-condominio');
-
-// =============== Utilità di interfaccia ===============
-
-function toast(msg, tipo = 'ok') {
-  document.querySelectorAll('.toast').forEach((x) => x.remove());
-  const t = document.createElement('div');
-  t.className = `toast ${tipo}`;
-  t.textContent = msg;
-  document.body.appendChild(t);
-  setTimeout(() => t.classList.add('via'), 2600);
-  setTimeout(() => t.remove(), 3100);
-}
-
-// Finestra di conferma (sostituisce window.confirm).
-function conferma({ titolo, testo, ok = 'Conferma', pericolo = false, htmlExtra = '' }) {
-  return new Promise((risolvi) => {
-    const d = document.createElement('div');
-    d.className = 'velo';
-    d.innerHTML = `<div class="dialogo" role="dialog" aria-modal="true">
-      <h3>${esc(titolo)}</h3><p>${esc(testo)}</p>${htmlExtra}
-      <div class="azioni"><button class="btn" data-r="0">Annulla</button>
-      <button class="btn ${pericolo ? 'rosso' : 'primario'}" data-r="1">${esc(ok)}</button></div></div>`;
-    d.addEventListener('click', (e) => {
-      const r = e.target.closest('[data-r]');
-      if (r) { d.remove(); risolvi(r.dataset.r === '1'); }
-    });
-    document.body.appendChild(d);
-  });
-}
-
-// Modulo a tutto schermo per creare/modificare un record.
-function apriModulo({ titolo, schema, record = {}, controlli, onSalva, onElimina, extraTesta = '' }) {
-  const s = document.createElement('div');
-  s.className = 'foglio';
-  s.innerHTML = `<header class="testa-foglio">
-      <button class="btn-testo" data-a="annulla">Annulla</button><h2>${esc(titolo)}</h2>
-      <button class="btn-testo forte" data-a="salva">Salva</button></header>
-    <form class="corpo-foglio" novalidate>${extraTesta}${disegnaCampi(schema, record)}
-      ${onElimina ? '<button type="button" class="btn rosso pieno" data-a="elimina">Elimina</button>' : ''}
-      <div class="spazio"></div></form>`;
-  const form = s.querySelector('form');
-  aggiornaVisibilita(schema, form);
-  form.addEventListener('change', () => aggiornaVisibilita(schema, form));
-  form.addEventListener('submit', (e) => { e.preventDefault(); salva(); });
-  const chiudi = () => { s.remove(); document.body.classList.remove('bloccato'); };
-  async function salva() {
-    const { valori, errori } = leggiCampi(schema, form, record);
-    Object.assign(errori, controlli ? await controlli(valori) : {});
-    if (Object.keys(errori).length) { mostraErrori(form, errori); toast('Controlla i campi evidenziati', 'ko'); return; }
-    try { await onSalva(valori); chiudi(); toast('Salvato'); await disegna(); }
-    catch (err) { toast(err.message || 'Errore nel salvataggio', 'ko'); }
-  }
-  s.addEventListener('click', async (e) => {
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (a === 'annulla') chiudi();
-    else if (a === 'salva') salva();
-    else if (a === 'elimina') {
-      try { if (await onElimina()) { chiudi(); await disegna(); } }
-      catch (err) { toast(err.message, 'ko'); }
-    }
-  });
-  document.body.appendChild(s);
-  document.body.classList.add('bloccato');
-  return { foglio: s, chiudi };
-}
-
-const nomeSoggetto = (s) => (s ? (s.tipo === 'giuridica' ? s.ragioneSociale : `${s.cognome} ${s.nome}`) : '(soggetto eliminato)');
-const nomeUnita = (u) => (u ? `${u.scala ? 'Scala ' + u.scala + ' · ' : ''}Int. ${u.interno}${u.piano ? ' · P. ' + u.piano : ''}` : '(unità eliminata)');
-const attiva = (t) => (!t.dal || t.dal <= oggi()) && (!t.al || t.al >= oggi());
-const ordinaUnita = (a, b) => (a.scala || '').localeCompare(b.scala || '') || (a.interno || '').localeCompare(b.interno || '', 'it', { numeric: true });
-
-// Controllo quote: proprietà (piena + nuda) e usufrutto devono fare 100% ciascuno.
-function controlloQuote(titolaritaAttive) {
-  const somma = (ruoli) => titolaritaAttive.filter((t) => ruoli.includes(t.ruolo)).reduce((s, t) => s + (t.quota || 0), 0);
-  const prop = somma(['proprietario', 'nudo proprietario']);
-  const usu = somma(['usufruttuario']);
-  const msg = [];
-  if (prop === 0) msg.push('Nessun proprietario registrato');
-  else if (prop !== 10000) msg.push(`Quote di proprietà: ${percIT(prop)} (devono fare 100,00 %)`);
-  if (usu > 0 && usu !== 10000) msg.push(`Quote di usufrutto: ${percIT(usu)} (devono fare 100,00 %)`);
-  return msg;
-}
-
-async function condominioCorrente() {
-  const tutti = await db.tutti('condomini');
-  if (!tutti.length) { stato.condominioId = null; return null; }
-  if (!stato.condominioId) stato.condominioId = await db.leggiImpostazione('condominioCorrente');
-  let c = tutti.find((x) => x.id === stato.condominioId);
-  if (!c) { c = tutti.sort((a, b) => a.denominazione.localeCompare(b.denominazione))[0]; await scegliCondominio(c.id); }
-  return c;
-}
-async function scegliCondominio(id) {
-  stato.condominioId = id;
-  await db.scriviImpostazione('condominioCorrente', id);
-}
-
-// Stato del backup: c'è qualcosa non ancora salvato?
-async function statoBackup() {
-  const ultimo = await db.leggiImpostazione('ultimoBackup');
-  const modifica = await db.ultimaModificaDati();
-  const mancante = !!modifica && (!ultimo || modifica > ultimo);
-  return { ultimo, modifica, mancante };
-}
+export const VERSIONE_APP = '0.2.1';
 
 // =============== Router ===============
 
 const rotte = [
   [/^#\/?$/, vistaHome, 'home'],
   [/^#\/home$/, vistaHome, 'home'],
-  [/^#\/anagrafiche(?:\/(\w+))?$/, vistaAnagrafiche, 'anagrafiche'],
-  [/^#\/unita\/([\w-]+)$/, vistaUnita, 'anagrafiche'],
-  [/^#\/soggetto\/([\w-]+)$/, vistaSoggetto, 'anagrafiche'],
-  [/^#\/registro$/, vistaRegistro, 'registro'],
-  [/^#\/backup$/, vistaBackup, 'backup'],
+  [/^#\/anagrafiche(?:\/(\w+))?$/, vistaAnagrafiche, 'altro'],
+  [/^#\/unita\/([\w-]+)$/, vistaUnita, 'altro'],
+  [/^#\/soggetto\/([\w-]+)$/, vistaSoggetto, 'altro'],
+  [/^#\/registro$/, vistaRegistro, 'altro'],
+  [/^#\/backup$/, vistaBackup, 'altro'],
+  [/^#\/altro$/, vistaAltro, 'altro'],
+  // fase 2
+  [/^#\/spese$/, conCondominio(vistaSpese), 'spese'],
+  [/^#\/spesa\/([\w-]+)$/, conCondominio(vistaSpesa), 'spese'],
+  [/^#\/registra$/, conCondominio(vistaRegistra), 'registra'],
+  [/^#\/conti$/, conCondominio(vistaConti), 'conti'],
+  [/^#\/tabelle$/, conCondominio(vistaTabelle), 'altro'],
+  [/^#\/voci$/, conCondominio(vistaVoci), 'altro'],
+  [/^#\/riparto$/, conCondominio(vistaRiparto), 'altro'],
 ];
+
+// Le schermate contabili richiedono un condominio selezionato.
+function conCondominio(vista) {
+  return (c, ...arg) => (c ? vista(c, ...arg)
+    : ($main.innerHTML = '<div class="card">Prima crea o carica un condominio dalla Home.</div><a class="btn pieno" href="#/">Vai alla Home</a>'));
+}
+
+async function vistaAltro() {
+  const sb = await statoBackup();
+  const voci = [
+    ['#/anagrafiche/condominio', '🏢', 'Anagrafiche', 'Condominio, unità, soggetti, fornitori'],
+    ['#/tabelle', '▦', 'Tabelle millesimali', 'Millesimi e parti uguali'],
+    ['#/voci', '≡', 'Voci di bilancio', 'Con tabella di riparto e quota inquilino'],
+    ['#/riparto', '÷', 'Riparto spese', 'Quanto spetta a ogni unità nel periodo'],
+    ['#/registro', '⟲', 'Registro modifiche', 'Chi ha fatto cosa e quando'],
+    ['#/backup', '⇩', 'Backup e impostazioni', sb.mancante ? 'Ci sono modifiche non salvate nel backup' : 'Backup aggiornato'],
+  ];
+  $main.innerHTML = `<div class="lista">${voci.map(([h, ico, t, sub]) => `<a class="voce menu" href="${h}">
+    <b><span class="ico-menu">${ico}</span>${t}</b><small class="${h === '#/backup' && sb.mancante ? 'rosso-t' : ''}">${sub}</small></a>`).join('')}</div>`;
+}
 
 async function disegna() {
   const h = location.hash || '#/';
@@ -134,7 +64,7 @@ async function disegna() {
   const c = await condominioCorrente();
   $titolo.textContent = c ? c.denominazione : 'Super condominio';
   const sb = await statoBackup();
-  document.querySelector('nav.basso a[data-tab="backup"]').classList.toggle('pallino', sb.mancante);
+  document.querySelector('nav.basso a[data-tab="altro"]').classList.toggle('pallino', sb.mancante);
   try { await r[1](c, ...m.slice(1)); }
   catch (err) { console.error(err); $main.innerHTML = `<div class="card avviso rosso">Errore: ${esc(err.message)}</div>`; }
 }
@@ -177,6 +107,8 @@ async function vistaHome(c) {
     if (g < 0) avvisi.push(['rosso', `Mandato scaduto il ${dataIT(c.scadenzaMandato)}.`]);
     else if (g <= 60) avvisi.push(['giallo', `Il mandato scade il ${dataIT(c.scadenzaMandato)} (tra ${g} giorni).`]);
   }
+  const rc = await riepilogoHome(c);
+  avvisi.push(...rc.avvisi);
   for (const u of unita.sort(ordinaUnita)) {
     const m = controlloQuote(titC.filter((t) => t.unitaId === u.id));
     if (m.length) avvisi.push(['giallo', `${nomeUnita(u)}: ${m.join('; ')}.`, `#/unita/${u.id}`, 'Apri']);
@@ -198,9 +130,11 @@ async function vistaHome(c) {
         <a href="#/anagrafiche/fornitori"><b>${fornitori.length}</b><span>fornitori</span></a>
       </div>
     </div>
-    <div class="card disattivo">
-      <h3>⚡ Registra al volo</h3>
-      <p class="tenue">Spese e pagamenti dal telefono: arriva nella fase 2.</p>
+    <a class="btn primario pieno grande" href="#/registra">⚡ Registra al volo</a>
+    <div class="numeri riepilogo-conti">
+      <a href="#/conti"><b>${euroDaCent(rc.saldi.cassa)}</b><span>in cassa</span></a>
+      <a href="#/spese"><b>${euroDaCent(rc.daPagare)}</b><span>da pagare (${rc.nAperte})</span></a>
+      <a href="#/conti"><b>${euroDaCent(rc.saldi.anticipi)}</b><span>anticipi tuoi</span></a>
     </div>
     <h3 class="titolo-sez">Avvisi</h3>
     ${avvisi.length ? avvisi.map(([col, txt, link, etichetta]) => `
@@ -224,9 +158,6 @@ async function vistaAnagrafiche(c, scheda = 'condominio') {
   if (scheda === 'fornitori') return schedaFornitori($c);
 }
 
-function righeDati(coppie) {
-  return `<dl class="dati">${coppie.filter(([, v]) => v !== '' && v != null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
-}
 
 async function schedaCondominio($c, c) {
   const tutti = (await db.tutti('condomini')).sort((a, b) => a.denominazione.localeCompare(b.denominazione));
@@ -275,14 +206,6 @@ function modificaCondominio(c) {
   });
 }
 
-function campoRicerca(chiave, segnaposto) {
-  return `<input type="search" class="ricerca" data-ricerca="${chiave}" placeholder="${esc(segnaposto)}" value="${esc(stato.ricerca[chiave] || '')}">`;
-}
-function collegaRicerca($c, chiave, filtra) {
-  const i = $c.querySelector(`[data-ricerca="${chiave}"]`);
-  i.oninput = () => { stato.ricerca[chiave] = i.value; filtra(i.value.toLowerCase().trim()); };
-  filtra((stato.ricerca[chiave] || '').toLowerCase().trim());
-}
 
 async function schedaUnita($c, c) {
   const [unita, tit, soggetti] = await Promise.all([db.tutti('unita', 'condominioId', c.id), db.tutti('titolarita'), db.tutti('soggetti')]);
@@ -479,10 +402,21 @@ function modificaFornitore(f) {
 
 // =============== REGISTRO MODIFICHE ===============
 
-const NOMI_ARCHIVI = { condomini: 'Condominio', unita: 'Unità', soggetti: 'Soggetto', titolarita: 'Titolarità', fornitori: 'Fornitore' };
+const NOMI_ARCHIVI = {
+  condomini: 'Condominio', unita: 'Unità', soggetti: 'Soggetto', titolarita: 'Titolarità', fornitori: 'Fornitore',
+  tabelle: 'Tabella millesimale', voci: 'Voce di bilancio', spese: 'Spesa', pagamenti: 'Pagamento', movimenti: 'Movimento', allegati: 'Foto',
+};
 const NOMI_AZIONI = { crea: 'Creato', modifica: 'Modificato', elimina: 'Eliminato', backup: 'Backup', ripristino: 'Ripristino' };
 const ETICHETTE = Object.fromEntries(Object.entries(SCHEMI).map(([a, sch]) => [a, Object.fromEntries(sch.filter((x) => x.k).map((x) => [x.k, x.l]))]));
-const NASCOSTI = new Set(['id', 'creatoIl', 'modificatoIl', 'condominioId', 'unitaId']);
+const NASCOSTI = new Set(['id', 'creatoIl', 'modificatoIl', 'condominioId', 'unitaId', 'spesaId', 'allegatoId', 'voceId', 'tabellaId', 'fornitoreId', 'stornoDi', 'stornatoDa']);
+Object.assign(ETICHETTE, {
+  spese: { data: 'Data', descrizione: 'Descrizione', imponibile: 'Imponibile', iva: 'IVA', totale: 'Totale', ritenuta: 'Ritenuta', aliquotaRitenuta: 'Aliquota ritenuta',
+    gestione: 'Gestione', scadenza: 'Scadenza', codiceAvviso: 'Codice avviso', numeroDocumento: 'Numero', note: 'Note', annullata: 'Annullata', motivoAnnullamento: 'Motivo' },
+  pagamenti: { data: 'Data', importo: 'Importo', metodo: 'Con quali soldi', mezzo: 'Come', note: 'Note' },
+  movimenti: { data: 'Data', importo: 'Importo', tipo: 'Tipo', da: 'Da', a: 'A', descrizione: 'Descrizione' },
+  voci: { nome: 'Nome', tipo: 'Gestione', percInquilino: 'Quota inquilino', attiva: 'In uso' },
+  tabelle: { nome: 'Nome', criterio: 'Criterio', quote: 'Quote', note: 'Note' },
+});
 
 function appiattisci(o, pre = '', out = {}) {
   for (const [k, v] of Object.entries(o || {})) {
@@ -495,7 +429,10 @@ function mostraValore(k, v, sog) {
   if (v === '' || v == null) return '—';
   if (v === true) return 'sì';
   if (v === false) return 'no';
-  if (k === 'quota' || k === 'aliquotaRitenuta') return percIT(v);
+  if (Array.isArray(v)) return `elenco di ${v.length} righe`;
+  if (k === 'quota' || k === 'aliquotaRitenuta' || k === 'percInquilino') return percIT(v);
+  if (['totale', 'imponibile', 'iva', 'ritenuta', 'importo'].includes(k)) return euroDaCent(v);
+  if (k === 'dataUrl') return '(foto)';
   if (k === 'soggettoId') return nomeSoggetto(sog[v]);
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return dataIT(v);
   return String(v);
@@ -513,6 +450,11 @@ async function vistaRegistro() {
     if (r.archivio === 'soggetti') return nomeSoggetto(x);
     if (r.archivio === 'fornitori') return x.ragioneSociale;
     if (r.archivio === 'titolarita') return `${nomeSoggetto(sog[x.soggettoId])} → ${nomeUnita(un[x.unitaId])}`;
+    if (r.archivio === 'tabelle' || r.archivio === 'voci') return x.nome;
+    if (r.archivio === 'spese') return `${x.descrizione} · ${euroDaCent(x.totale)}`;
+    if (r.archivio === 'pagamenti') return `${euroDaCent(x.importo)} · ${x.metodo}`;
+    if (r.archivio === 'movimenti') return `${x.tipo} · ${euroDaCent(x.importo)}`;
+    if (r.archivio === 'allegati') return 'Foto ricevuta';
     return '';
   };
   const limite = stato.limiteRegistro || 100;
@@ -596,7 +538,7 @@ async function vistaBackup() {
     </div>
     <div class="card">
       <h3>Esporta backup</h3>
-      <p class="tenue">Il file contiene tutti i dati: ${conta.condomini} condomini, ${conta.unita} unità, ${conta.soggetti} soggetti, ${conta.fornitori} fornitori, ${conta.registro} righe di registro.</p>
+      <p class="tenue">Il file contiene tutti i dati: ${conta.condomini} condomini, ${conta.unita} unità, ${conta.soggetti} soggetti, ${conta.fornitori} fornitori, ${conta.spese || 0} spese, ${conta.pagamenti || 0} pagamenti, ${conta.allegati || 0} foto, ${conta.registro} righe di registro.</p>
       ${condivisibile ? '<button class="btn primario pieno" id="b-cond">Condividi (Drive, email, WhatsApp…)</button>' : ''}
       <button class="btn ${condivisibile ? '' : 'primario'} pieno" id="b-scarica">Salva nel telefono (Download)</button>
     </div>
@@ -671,6 +613,7 @@ async function avvio() {
       navigator.serviceWorker.addEventListener('controllerchange', () => { if (!ricaricato) { ricaricato = true; location.reload(); } });
     } catch (e) { console.warn('Service worker non registrato', e); }
   }
+  impostaRidisegna(disegna);
   await disegna();
 }
 avvio();

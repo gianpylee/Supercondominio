@@ -1,4 +1,4 @@
-# Super condominio – fase 1
+# Super condominio – fasi 1 e 2
 
 Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
 In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
@@ -11,9 +11,18 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 - Avviso quando ci sono modifiche non salvate in un backup
 - Condominio di prova "Condominio Via Roma 10" con dati inventati
 
+## Contenuto della fase 2
+- Tabelle millesimali (millesimi o parti uguali) con controllo a 1000,000
+- Voci di bilancio da elenco standard modificabile, con tabella e quota inquilino (vuota = tutto al proprietario)
+- Spese con imponibile, IVA, ritenuta d'acconto calcolata, scadenza, codice avviso pagoPA
+- Pagamenti da conto condominiale, anticipo dell'amministratore o cassa; storno invece di cancellazione
+- Registra al volo: foto, lettura QR pagoPA (offline) o del testo (serve internet), abbinamento alla spesa
+- Conti: cassa, conto, anticipi da rimborsare; versamenti, prelievi, rimborsi, saldi iniziali
+- Riparto per unità al centesimo (metodo dei resti maggiori) con differenza residua visibile
+
 ## Pubblicare su GitHub Pages
 1. Crea su GitHub un nuovo repository, per esempio `super-condominio`.
-2. Tocca "uploading an existing file", seleziona tutti i 13 file di questa cartella e premi "Commit changes".
+2. Tocca "uploading an existing file", seleziona tutti i 18 file di questa cartella e premi "Commit changes".
 3. Vai in Settings → Pages e scegli Branch `main`, cartella `/ (root)`, poi Save.
 4. Dopo un paio di minuti l'app è su `https://TUO-UTENTE.github.io/super-condominio/`.
 
@@ -26,7 +35,11 @@ Il telefono mostrerà "Nuova versione disponibile – tocca per aggiornare". I d
 
 ## Struttura (tutti i file nella stessa cartella)
 - `index.html`, `app.css` – interfaccia
-- `app.js` – schermate
+- `app.js` – avvio, home, anagrafiche, registro, backup
+- `ui.js` – funzioni di interfaccia condivise
+- `viste-contabili.js` – tabelle, voci, spese, pagamenti, conti, riparto, Registra al volo
+- `contabilita.js` – calcoli (riparto, ritenuta, saldi, abbinamenti)
+- `scanner.js`, `jsqr.js` – lettura foto, QR code e testo
 - `forms.js` – campi dei moduli e controlli
 - `db.js` – salvataggio dati (sarà sostituito da Supabase in futuro)
 - `util.js` – date, importi in centesimi, verifiche CF/P.IVA/IBAN

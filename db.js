@@ -5,8 +5,8 @@
 import { uid, oraISO } from './util.js';
 
 const NOME_DB = 'super-condominio';
-const VERSIONE_DB = 1;
-export const VERSIONE_SCHEMA = 1;
+const VERSIONE_DB = 2;
+export const VERSIONE_SCHEMA = 2;
 
 // Archivi dati e loro indici.
 export const ARCHIVI = {
@@ -15,7 +15,16 @@ export const ARCHIVI = {
   soggetti: [],
   titolarita: ['unitaId', 'soggettoId'],
   fornitori: [],
+  // fase 2
+  tabelle: ['condominioId'],
+  voci: ['condominioId'],
+  spese: ['condominioId', 'fornitoreId'],
+  pagamenti: ['condominioId', 'spesaId'],
+  movimenti: ['condominioId'],
+  allegati: ['condominioId'],
 };
+// Archivi di cui nel registro si annota solo l'evento, non il contenuto (es. foto).
+const SENZA_CONTENUTO_NEL_REGISTRO = new Set(['allegati']);
 const ARCHIVI_SISTEMA = ['registro', 'impostazioni'];
 
 let dbPromessa = null;
@@ -88,7 +97,8 @@ export async function salva(archivio, record, nota = '') {
   st.put(nuovo);
   tx.objectStore('registro').put({
     id: uid(), ts: ora, utente, azione: prima ? 'modifica' : 'crea', archivio, recordId: nuovo.id,
-    prima, dopo: nuovo, nota,
+    prima: SENZA_CONTENUTO_NEL_REGISTRO.has(archivio) ? null : prima,
+    dopo: SENZA_CONTENUTO_NEL_REGISTRO.has(archivio) ? { id: nuovo.id } : nuovo, nota,
   });
   await fine(tx);
   return nuovo;
@@ -153,9 +163,9 @@ export function verificaBackup(obj) {
   if (!obj || obj.app !== 'Super condominio') errori.push('Il file non è un backup di Super condominio.');
   else {
     if (obj.versioneSchema > VERSIONE_SCHEMA) errori.push('Il backup è stato creato da una versione più recente dell\'app.');
-    for (const a of [...Object.keys(ARCHIVI), ...ARCHIVI_SISTEMA]) {
-      if (!Array.isArray(obj.dati?.[a])) errori.push(`Manca la sezione "${a}".`);
-    }
+    // Le sezioni nate in versioni successive possono mancare nei backup più vecchi.
+    const base = ['condomini', 'unita', 'soggetti', 'titolarita', 'fornitori', ...ARCHIVI_SISTEMA];
+    for (const a of base) if (!Array.isArray(obj.dati?.[a])) errori.push(`Manca la sezione "${a}".`);
   }
   return errori;
 }
@@ -168,7 +178,36 @@ export async function sostituisciTutto(obj) {
   for (const a of nomi) {
     const st = tx.objectStore(a);
     st.clear();
-    for (const r of obj.dati[a]) st.put(r);
+    for (const r of obj.dati[a] || []) st.put(r);
   }
   await fine(tx);
+}
+
+// Salva più record in un'unica operazione (o tutti o nessuno), ognuno con la sua riga di registro.
+// operazioni: [{ archivio, record }]
+export async function salvaInsieme(operazioni, nota = '') {
+  const db = await apri();
+  const utente = await utenteCorrente(db);
+  const nomi = [...new Set(operazioni.map((o) => o.archivio)), 'registro'];
+  const tx = db.transaction(nomi, 'readwrite');
+  const ora = oraISO();
+  const risultati = [];
+  for (const { archivio, record } of operazioni) {
+    const st = tx.objectStore(archivio);
+    const nuovo = { ...record };
+    let prima = null;
+    if (nuovo.id) prima = (await promessa(st.get(nuovo.id))) || null;
+    else nuovo.id = uid();
+    nuovo.creatoIl = prima?.creatoIl || ora;
+    nuovo.modificatoIl = ora;
+    st.put(nuovo);
+    const leggero = SENZA_CONTENUTO_NEL_REGISTRO.has(archivio);
+    tx.objectStore('registro').put({
+      id: uid(), ts: ora, utente, azione: prima ? 'modifica' : 'crea', archivio, recordId: nuovo.id,
+      prima: leggero ? null : prima, dopo: leggero ? { id: nuovo.id } : nuovo, nota,
+    });
+    risultati.push(nuovo);
+  }
+  await fine(tx);
+  return risultati;
 }
