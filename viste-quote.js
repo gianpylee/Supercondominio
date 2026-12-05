@@ -5,7 +5,7 @@ import { esc, dataIT, oggi, euroDaCent, centDaTesto, percIT, uid, giorniTra, for
 import {
   ripartisci, pesiTabella, dividiInRate, generaScadenze, quoteDaPreventivo, allocaIncassi, situazione,
 } from './contabilita.js';
-import { caricaContabilita } from './viste-contabili.js';
+import { caricaContabilita, cambiaModoIncasso, MEZZI_INCASSO } from './viste-contabili.js';
 import {
   stato, $main, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, ridisegna, campoRicerca, collegaRicerca,
 } from './ui.js';
@@ -375,7 +375,7 @@ export async function vistaEstratto(c, unitaId, intest = 'proprietario') {
     const det = x.sit.perFonte.get(i.id);
     return `<tr class="${i.stornatoDa || i.stornoDi ? 'spenta' : ''}"><td>${dataIT(i.data)}</td><td>Versamento ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta : ''} · ${esc(i.mezzo || '')}${i.stornoDi ? ' (storno)' : i.stornatoDa ? ' (stornato)' : ''}
       ${det ? `<br><small class="tenue">copre: ${esc(descrizioneCoperte(det.coperte, R)) || '—'}${det.avanzo ? ' · avanzo ' + euroDaCent(det.avanzo) : ''}</small>` : ''}
-      ${!i.stornatoDa && !i.stornoDi ? `<br><button class="btn piccolo" data-ricevuta="${i.id}">Ricevuta</button> <button class="btn piccolo" data-storna-inc="${i.id}">Storna</button>` : ''}</td>
+      ${!i.stornatoDa && !i.stornoDi ? `<br><button class="btn piccolo" data-ricevuta="${i.id}">Ricevuta</button> <button class="btn piccolo" data-modo-inc="${i.id}">Cambia modo</button> <button class="btn piccolo" data-storna-inc="${i.id}">Storna</button>` : ''}</td>
       <td class="num"></td><td class="num">${euroDaCent(i.importo)}</td><td class="num">${euroDaCent(saldo)}</td></tr>`;
   }).join('');
   $main.innerHTML = `<a class="indietro" href="#/condomini">‹ Condòmini</a>
@@ -398,6 +398,7 @@ export async function vistaEstratto(c, unitaId, intest = 'proprietario') {
     const i = x.incassi.find((y) => y.id === b.dataset.ricevuta);
     mostraRicevuta(c, x, i, x.sit.perFonte.get(i.id), R, await firma());
   }));
+  $main.querySelectorAll('[data-modo-inc]').forEach((b) => (b.onclick = () => cambiaModoIncasso(x.incassi.find((y) => y.id === b.dataset.modoInc))));
   $main.querySelectorAll('[data-storna-inc]').forEach((b) => (b.onclick = () => stornaIncasso(x.incassi.find((y) => y.id === b.dataset.stornaInc))));
 }
 
@@ -474,7 +475,6 @@ async function prossimoNumeroRicevuta(c, data) {
 
 // =============== INCASSO AL VOLO ===============
 
-const MEZZI_INCASSO = [['Contanti', 'cassa'], ['Bonifico', 'conto'], ['Assegno', 'conto'], ['POS / carta', 'conto']];
 
 export async function vistaIncassa(c, testa = '') {
   const q = await caricaQuote(c);
