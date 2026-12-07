@@ -5,7 +5,7 @@ import { esc, dataIT, oggi, euroDaCent, centDaTesto, percIT, uid, giorniTra, for
 import {
   ripartisci, pesiTabella, dividiInRate, generaScadenze, quoteDaPreventivo, allocaIncassi, situazione,
 } from './contabilita.js';
-import { caricaContabilita, cambiaModoIncasso, MEZZI_INCASSO } from './viste-contabili.js';
+import { caricaContabilita, MEZZI_INCASSO, schedaMovimento } from './viste-contabili.js';
 import {
   stato, $main, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, ridisegna, campoRicerca, collegaRicerca,
 } from './ui.js';
@@ -373,9 +373,9 @@ export async function vistaEstratto(c, unitaId, intest = 'proprietario') {
     const i = m.i;
     if (!i.stornatoDa && !i.stornoDi) saldo -= i.importo;
     const det = x.sit.perFonte.get(i.id);
-    return `<tr class="${i.stornatoDa || i.stornoDi ? 'spenta' : ''}"><td>${dataIT(i.data)}</td><td>Versamento ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta : ''} · ${esc(i.mezzo || '')}${i.stornoDi ? ' (storno)' : i.stornatoDa ? ' (stornato)' : ''}
+    return `<tr class="riga-apribile ${i.stornatoDa || i.stornoDi ? 'spenta' : ''}" data-inc="${i.id}"><td>${dataIT(i.data)}</td><td>Versamento ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta : ''} · ${esc(i.mezzo || '')}${i.stornoDi ? ' (storno)' : i.stornatoDa ? ' (stornato)' : ''}
       ${det ? `<br><small class="tenue">copre: ${esc(descrizioneCoperte(det.coperte, R)) || '—'}${det.avanzo ? ' · avanzo ' + euroDaCent(det.avanzo) : ''}</small>` : ''}
-      ${!i.stornatoDa && !i.stornoDi ? `<br><button class="btn piccolo" data-ricevuta="${i.id}">Ricevuta</button> <button class="btn piccolo" data-modo-inc="${i.id}">Cambia modo</button> <button class="btn piccolo" data-storna-inc="${i.id}">Storna</button>` : ''}</td>
+      <br><small class="link-azioni">Tocca per ricevuta, cambia modo, storno ›</small></td>
       <td class="num"></td><td class="num">${euroDaCent(i.importo)}</td><td class="num">${euroDaCent(saldo)}</td></tr>`;
   }).join('');
   $main.innerHTML = `<a class="indietro" href="#/condomini">‹ Condòmini</a>
@@ -394,12 +394,7 @@ export async function vistaEstratto(c, unitaId, intest = 'proprietario') {
   collegaCopia();
   $main.querySelector('#b-incassa').onclick = () => { stato.modoRegistra = 'incasso'; stato.incassoConto = x.k; location.hash = '#/registra'; };
   $main.querySelector('#b-pregresso').onclick = () => saldoPregresso(c, x);
-  $main.querySelectorAll('[data-ricevuta]').forEach((b) => (b.onclick = async () => {
-    const i = x.incassi.find((y) => y.id === b.dataset.ricevuta);
-    mostraRicevuta(c, x, i, x.sit.perFonte.get(i.id), R, await firma());
-  }));
-  $main.querySelectorAll('[data-modo-inc]').forEach((b) => (b.onclick = () => cambiaModoIncasso(x.incassi.find((y) => y.id === b.dataset.modoInc))));
-  $main.querySelectorAll('[data-storna-inc]').forEach((b) => (b.onclick = () => stornaIncasso(x.incassi.find((y) => y.id === b.dataset.stornaInc))));
+  $main.querySelectorAll('[data-inc]').forEach((tr) => (tr.onclick = () => schedaMovimento(c, q, { tipo: 'incasso', r: x.incassi.find((y) => y.id === tr.dataset.inc) })));
 }
 
 function saldoPregresso(c, x) {
@@ -426,7 +421,7 @@ function saldoPregresso(c, x) {
   });
 }
 
-async function stornaIncasso(i) {
+export async function stornaIncasso(i) {
   const ok = await conferma({ titolo: 'Stornare l\'incasso?', testo: `Viene registrato un movimento opposto di ${euroDaCent(i.importo)}; le rate tornano da pagare.`,
     htmlExtra: '<label class="campo"><span>Motivo</span><input id="motivo-inc"></label>', ok: 'Storna', pericolo: true });
   if (!ok) return;
@@ -466,6 +461,16 @@ function mostraRicevuta(c, x, i, det, R, nomeFirma, sitDopo) {
   document.body.appendChild(d);
 }
 
+// Apre la ricevuta di un incasso già registrato (usata dalla scheda del movimento).
+export async function apriRicevutaIncasso(c, incassoId) {
+  const q = await caricaQuote(c);
+  const x = [...q.conti.values()].find((y) => y.incassi.some((i) => i.id === incassoId));
+  if (!x) { toast('Incasso non trovato', 'ko'); return; }
+  const i = x.incassi.find((y) => y.id === incassoId);
+  const R = Object.fromEntries(x.rate.map((r) => [r.id, r]));
+  mostraRicevuta(c, x, i, x.sit.perFonte.get(i.id), R, await firma());
+}
+
 async function prossimoNumeroRicevuta(c, data) {
   const anno = data.slice(0, 4);
   const tutti = await db.tutti('incassi', 'condominioId', c.id);
@@ -494,7 +499,7 @@ export async function vistaIncassa(c, testa = '') {
   const R = Object.fromEntries(x.rate.map((r) => [r.id, r]));
   const aperte = x.rate.filter((r) => r.importo > 0 && r.importo - (x.sit.pagato.get(r.id) || 0) > 0).sort((a, b) => a.scadenza.localeCompare(b.scadenza));
   const proposto = x.sit.scaduto || (aperte[0] ? aperte[0].importo - (x.sit.pagato.get(aperte[0].id) || 0) : 0);
-  const B = (stato.bozzaIncasso?.k === x.k ? stato.bozzaIncasso : (stato.bozzaIncasso = { k: x.k, importo: proposto, data: oggi(), mezzo: 'Contanti', scelta: '', soggettoId: x.persone[0]?.id || '' }));
+  const B = (stato.bozzaIncasso?.k === x.k ? stato.bozzaIncasso : (stato.bozzaIncasso = { k: x.k, importo: proposto, data: oggi(), mezzo: '', scelta: '', soggettoId: x.persone[0]?.id || '' }));
   // Anteprima dell'abbinamento con l'incasso nuovo.
   const anteprima = B.importo > 0 ? allocaIncassi(x.rate, [...x.incassi, { id: '__nuovo', data: B.data, importo: B.importo, creatoIl: '9999', rataScelta: B.scelta || undefined }]).perFonte.get('__nuovo') : null;
   $main.innerHTML = `${testa}
@@ -504,8 +509,9 @@ export async function vistaIncassa(c, testa = '') {
         <div><b>${euroDaCent(x.sit.daScadere)}</b><span>da scadere</span></div><div><b class="verde-t">${euroDaCent(x.sit.credito)}</b><span>credito</span></div></div></div>
     <div class="card">
       <label class="campo"><span>Importo ricevuto (€)</span><input id="i-imp" inputmode="decimal" value="${centInput(B.importo)}" class="grande-input"></label>
-      <div class="chips">${MEZZI_INCASSO.map(([m]) => `<button class="chip ${B.mezzo === m ? 'scelto' : ''}" data-mezzo="${m}">${m}</button>`).join('')}</div>
-      <p class="tenue">${B.mezzo === 'Contanti' ? 'Entra nella cassa del condominio.' : 'Entra nel conto condominiale.'}</p>
+      <span class="etichetta-campo">Come hai ricevuto i soldi? *</span>
+      <div class="chips ${B.mezzoMancante ? 'chips-ko' : ''}">${MEZZI_INCASSO.map(([m]) => `<button class="chip ${B.mezzo === m ? 'scelto' : ''}" data-mezzo="${m}">${m}</button>`).join('')}</div>
+      <p class="${B.mezzo ? 'tenue' : B.mezzoMancante ? 'rosso-t' : 'tenue'}">${!B.mezzo ? 'Scegli il modo: contanti vanno in cassa, bonifico, assegno e POS sul conto.' : B.mezzo === 'Contanti' ? 'Entra nella cassa del condominio.' : 'Entra nel conto condominiale.'}</p>
       ${x.persone.length > 1 ? `<label class="campo"><span>Versato da</span><select id="i-sog">${x.persone.map((p) => `<option value="${p.id}" ${B.soggettoId === p.id ? 'selected' : ''}>${esc(nomeSoggetto(p))}</option>`).join('')}</select></label>` : ''}
       <label class="campo"><span>Data</span><input type="date" id="i-data" value="${B.data}"></label>
       <label class="campo"><span>Abbina prima a</span><select id="i-scelta"><option value="">Automatico: dalla rata più vecchia</option>
@@ -523,10 +529,11 @@ export async function vistaIncassa(c, testa = '') {
   };
   $main.querySelector('#b-cambia').onclick = () => { stato.incassoConto = null; stato.bozzaIncasso = null; ridisegna(); };
   $main.querySelectorAll('#i-imp, #i-data, #i-scelta, #i-sog').forEach((el) => (el.onchange = () => { leggi(); if (Number.isNaN(B.importo)) toast('Importo non valido', 'ko'); else ridisegna(); }));
-  $main.querySelectorAll('[data-mezzo]').forEach((b) => (b.onclick = () => { leggi(); B.mezzo = b.dataset.mezzo; ridisegna(); }));
+  $main.querySelectorAll('[data-mezzo]').forEach((b) => (b.onclick = () => { leggi(); B.mezzo = b.dataset.mezzo; B.mezzoMancante = false; ridisegna(); }));
   $main.querySelector('#b-registra-inc').onclick = async () => {
     leggi();
     if (!(B.importo > 0)) { toast('Inserisci un importo maggiore di zero', 'ko'); return; }
+    if (!B.mezzo) { B.mezzoMancante = true; toast('Scegli come hai ricevuto i soldi', 'ko'); ridisegna(); return; }
     const metodo = MEZZI_INCASSO.find(([m]) => m === B.mezzo)[1];
     const numeroRicevuta = await prossimoNumeroRicevuta(c, B.data);
     const inc = await db.salva('incassi', {

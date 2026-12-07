@@ -31,6 +31,7 @@ export const SCHEMI = {
     { k: 'meseInizioEsercizio', l: 'Mese di inizio dell\'esercizio', t: 'select', pred: 1,
       opzioni: ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'].map((m, i) => [i + 1, m]) },
     { k: 'giornoScadenzaRate', l: 'Giorno di scadenza delle rate', t: 'int', pred: 10, aiuto: 'Proposto quando crei un piano rate (rate mensili di base).' },
+    { k: 'sogliaCassa', l: 'Avvisami se in cassa ci sono più di (€)', t: 'euro', pred: 50000, aiuto: 'Metti 0 per non ricevere l\'avviso.' },
     { sezione: 'Mandato' },
     { k: 'dataNomina', l: 'Data di nomina', t: 'date' },
     { k: 'scadenzaMandato', l: 'Scadenza mandato', t: 'date' },

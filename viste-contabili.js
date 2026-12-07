@@ -315,11 +315,11 @@ export async function vistaSpesa(c, id) {
       ${!s.annullata && st.pagato === 0 ? '<button class="btn pieno rosso-t" id="b-annulla">Annulla spesa</button>' : ''}
     </div>
     <h3 class="titolo-sez">Pagamenti</h3>
-    <div class="lista">${pag.map((p) => `<div class="voce ${p.stornatoDa || p.stornoDi ? 'spenta' : ''}">
+    <div class="lista">${pag.map((p) => `<button class="voce apribile ${p.stornatoDa || p.stornoDi ? 'spenta' : ''}" data-pag="${p.id}">
       <b>${dataIT(p.data)} · ${euroDaCent(p.importo)}</b>
       <small>${esc(NOME_METODO[p.metodo] || p.metodo)}${p.mezzo ? ' · ' + esc(p.mezzo) : ''}${p.note ? ' · ' + esc(p.note) : ''}</small>
-      ${p.stornoDi ? '<small>Storno di un pagamento</small>' : ''}${p.stornatoDa ? '<small>Stornato</small>' : ''}
-      ${!p.stornoDi && !p.stornatoDa ? `<div class="azioni-riga"><button class="btn piccolo" data-modo-pag="${p.id}">Cambia modo</button><button class="btn piccolo" data-storna="${p.id}">Storna</button></div>` : ''}</div>`).join('') || '<p class="tenue">Nessun pagamento.</p>'}</div>
+      ${p.stornoDi ? '<small>Storno di un pagamento</small>' : ''}${p.stornatoDa ? '<small>Stornato</small>' : ''}<span class="freccia">›</span></button>`).join('') || '<p class="tenue">Nessun pagamento.</p>'}</div>
+    ${pag.length ? '<p class="tenue">Tocca un pagamento per cambiarne il modo o stornarlo.</p>' : ''}
     <h3 class="titolo-sez">Riparto per unità</h3>
     ${rip ? tabellaRiparto(rip, tab, voce) : '<div class="card avviso giallo">Manca la tabella di riparto: imposta la tabella sulla voce o sulla spesa.</div>'}`;
   document.getElementById('b-paga')?.addEventListener('click', () => registraPagamento(c, d, s, {}));
@@ -332,8 +332,7 @@ export async function vistaSpesa(c, id) {
     await db.salva('spese', { ...s, annullata: true, motivoAnnullamento: motivo }, 'Annullamento');
     toast('Spesa annullata'); ridisegna();
   });
-  $main.querySelectorAll('[data-storna]').forEach((b) => (b.onclick = () => stornaPagamento(pag.find((p) => p.id === b.dataset.storna))));
-  $main.querySelectorAll('[data-modo-pag]').forEach((b) => (b.onclick = () => cambiaModoPagamento(pag.find((p) => p.id === b.dataset.modoPag), d)));
+  $main.querySelectorAll('[data-pag]').forEach((b) => (b.onclick = () => schedaMovimento(c, d, { tipo: 'pagamento', r: pag.find((p) => p.id === b.dataset.pag), spesa: s })));
   $main.querySelectorAll('.miniatura').forEach((im) => (im.onclick = () => im.classList.toggle('grande')));
 }
 
@@ -451,49 +450,108 @@ function daA(tipo, conto) {
   return {};
 }
 
-export async function vistaConti(c) {
+export async function vistaConti(c, apri) {
   const d = await caricaContabilita(c);
   const saldi = saldiConti(d.movimenti, d.pagamenti, d.incassi);
   const sp = Object.fromEntries(d.spese.map((s) => [s.id, s]));
   const voci = [
-    ...d.movimenti.map((m) => ({ data: m.data, ts: m.creatoIl, testo: `${TIPI_MOV[m.tipo] || m.tipo}${m.descrizione ? ' – ' + m.descrizione : ''}`, m,
+    ...d.movimenti.map((m) => ({ id: m.id, data: m.data, ts: m.creatoIl, testo: `${TIPI_MOV[m.tipo] || m.tipo}${m.descrizione ? ' – ' + m.descrizione : ''}`, m,
       eff: { cassa: (m.a === 'cassa' ? m.importo : 0) - (m.da === 'cassa' ? m.importo : 0), conto: (m.a === 'conto' ? m.importo : 0) - (m.da === 'conto' ? m.importo : 0), anticipi: m.a === 'amministratore' ? -m.importo : 0 } })),
-    ...d.pagamenti.map((p) => ({ data: p.data, ts: p.creatoIl, testo: `Pagamento: ${sp[p.spesaId]?.descrizione || ''}`, p,
+    ...d.pagamenti.map((p) => ({ id: p.id, data: p.data, ts: p.creatoIl, testo: `Pagamento: ${sp[p.spesaId]?.descrizione || ''}${p.mezzo ? ' · ' + p.mezzo : ''}`, p,
       eff: { cassa: p.metodo === 'cassa' ? -p.importo : 0, conto: p.metodo === 'conto' ? -p.importo : 0, anticipi: p.metodo === 'anticipo' ? p.importo : 0 } })),
-    ...d.incassi.map((i) => ({ data: i.data, ts: i.creatoIl, testo: `Incasso ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta + ' – ' : ''}${nomeUnita(d.U[i.unitaId])}${i.mezzo ? ' · ' + i.mezzo : ''}`, inc: i,
+    ...d.incassi.map((i) => ({ id: i.id, data: i.data, ts: i.creatoIl, testo: `Incasso ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta + ' – ' : ''}${nomeUnita(d.U[i.unitaId])}${i.mezzo ? ' · ' + i.mezzo : ''}`, inc: i,
       eff: { cassa: i.metodo === 'cassa' ? i.importo : 0, conto: i.metodo === 'conto' ? i.importo : 0, anticipi: 0 } })),
   ].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.ts || '').localeCompare(a.ts || ''));
   const filtro = stato.filtroConti || 'cassa';
   const mie = voci.filter((v) => v.eff[filtro]);
+  const spento = (v) => v.m?.stornatoDa || v.m?.stornoDi || v.p?.stornatoDa || v.p?.stornoDi || v.inc?.stornatoDa || v.inc?.stornoDi;
   $main.innerHTML = `
     <div class="saldi">
-      <button class="saldo ${filtro === 'cassa' ? 'scelto' : ''}" data-f="cassa"><span>Cassa contanti</span><b class="${saldi.cassa < 0 ? 'rosso-t' : ''}">${euroDaCent(saldi.cassa)}</b></button>
-      <button class="saldo ${filtro === 'conto' ? 'scelto' : ''}" data-f="conto"><span>Conto condominiale</span><b class="${saldi.conto < 0 ? 'rosso-t' : ''}">${euroDaCent(saldi.conto)}</b></button>
+      <button class="saldo ${filtro === 'cassa' ? 'scelto' : ''} ${saldi.cassa < 0 ? 'negativo' : ''}" data-f="cassa"><span>Cassa contanti</span><b class="${saldi.cassa < 0 ? 'rosso-t' : ''}">${euroDaCent(saldi.cassa)}</b></button>
+      <button class="saldo ${filtro === 'conto' ? 'scelto' : ''} ${saldi.conto < 0 ? 'negativo' : ''}" data-f="conto"><span>Conto condominiale</span><b class="${saldi.conto < 0 ? 'rosso-t' : ''}">${euroDaCent(saldi.conto)}</b></button>
       <button class="saldo ${filtro === 'anticipi' ? 'scelto' : ''}" data-f="anticipi"><span>Anticipi da rimborsarti</span><b>${euroDaCent(saldi.anticipi)}</b></button>
     </div>
-    ${saldi.cassa < 0 ? '<div class="card avviso rosso">La cassa è negativa: manca un saldo iniziale o un prelievo.</div>' : ''}
+    ${avvisiSaldi(c, saldi).map(([col, txt]) => `<div class="card avviso ${col}">${esc(txt)}</div>`).join('')}
     <p class="tenue">Il saldo del conto qui è quello contabile (saldo iniziale, incassi, pagamenti e movimenti registrati). La riconciliazione con l'estratto conto della banca arriva nella fase 6.</p>
     <div class="azioni-griglia">
       <button class="btn" data-mov="versamento">Versa in banca</button><button class="btn" data-mov="prelievo">Preleva in cassa</button>
       <button class="btn" data-mov="rimborso">Rimborsa anticipi</button><button class="btn" data-mov="saldoIniziale">Saldo iniziale</button>
     </div>
-    <h3 class="titolo-sez">Movimenti – ${filtro === 'cassa' ? 'cassa' : filtro === 'conto' ? 'conto' : 'anticipi'}</h3>
+    <h3 class="titolo-sez">Movimenti – ${filtro === 'cassa' ? 'cassa' : filtro === 'conto' ? 'conto' : 'anticipi'} · tocca per le azioni</h3>
     <div class="lista">${mie.map((v) => {
       const imp = v.eff[filtro];
-      const stornabile = v.m && !v.m.stornoDi && !v.m.stornatoDa;
-      return `<div class="voce ${v.m?.stornatoDa || v.m?.stornoDi || v.p?.stornatoDa || v.p?.stornoDi || v.inc?.stornatoDa || v.inc?.stornoDi ? 'spenta' : ''}">
+      return `<button class="voce apribile ${spento(v) ? 'spenta' : ''}" data-voce="${v.id}">
         <b>${dataIT(v.data)}</b><span class="importo ${imp < 0 ? 'rosso-t' : 'verde-t'}">${imp > 0 ? '+' : ''}${euroDaCent(imp)}</span>
-        <small>${esc(v.testo)}</small><div class="azioni-riga">${v.p ? `<a class="btn piccolo" href="#/spesa/${v.p.spesaId}">Apri spesa</a>` : ''}
-        ${v.p && !v.p.stornoDi && !v.p.stornatoDa ? `<button class="btn piccolo" data-modo-pag="${v.p.id}">Cambia modo</button>` : ''}
-        ${v.inc ? `<a class="btn piccolo" href="#/estratto/${v.inc.unitaId}/${v.inc.intestatario || 'proprietario'}">Estratto conto</a>` : ''}
-        ${v.inc && !v.inc.stornoDi && !v.inc.stornatoDa ? `<button class="btn piccolo" data-modo-inc="${v.inc.id}">Cambia modo</button>` : ''}</div>
-        ${stornabile ? `<button class="btn piccolo" data-storna="${v.m.id}">Storna</button>` : ''}</div>`;
+        <small>${esc(v.testo)}</small>${spento(v) ? '<small>stornato</small>' : ''}<span class="freccia">›</span></button>`;
     }).join('') || '<p class="tenue">Nessun movimento.</p>'}</div>`;
   $main.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { stato.filtroConti = b.dataset.f; ridisegna(); }));
   $main.querySelectorAll('[data-mov]').forEach((b) => (b.onclick = () => nuovoMovimento(c, b.dataset.mov, saldi)));
-  $main.querySelectorAll('[data-storna]').forEach((b) => (b.onclick = () => stornaMovimento(d.movimenti.find((m) => m.id === b.dataset.storna))));
-  $main.querySelectorAll('[data-modo-pag]').forEach((b) => (b.onclick = () => cambiaModoPagamento(d.pagamenti.find((p) => p.id === b.dataset.modoPag), d)));
-  $main.querySelectorAll('[data-modo-inc]').forEach((b) => (b.onclick = () => cambiaModoIncasso(d.incassi.find((i) => i.id === b.dataset.modoInc))));
+  $main.querySelectorAll('[data-voce]').forEach((b) => (b.onclick = () => {
+    const v = voci.find((x) => x.id === b.dataset.voce);
+    schedaMovimento(c, d, v.p ? { tipo: 'pagamento', r: v.p, spesa: sp[v.p.spesaId] } : v.inc ? { tipo: 'incasso', r: v.inc } : { tipo: 'movimento', r: v.m });
+  }));
+  if (apri === 'versa') nuovoMovimento(c, 'versamento', saldi);
+}
+
+// Avvisi su cassa e conto, usati in Conti e in Home.
+export function avvisiSaldi(c, saldi) {
+  const out = [];
+  const soglia = c.sogliaCassa == null ? 50000 : c.sogliaCassa;
+  if (saldi.conto < 0) out.push(['rosso', `Conto condominiale in rosso: ${euroDaCent(saldi.conto)}. Verifica se ci sono incassi registrati come contanti o versa i contanti in banca.`, '#/conti', 'Conti']);
+  if (saldi.cassa < 0) out.push(['rosso', `Cassa negativa: ${euroDaCent(saldi.cassa)}. Manca un saldo iniziale, un prelievo o un incasso in contanti.`, '#/conti', 'Conti']);
+  else if (soglia > 0 && saldi.cassa > soglia) out.push(['giallo', `In cassa ci sono ${euroDaCent(saldi.cassa)} in contanti (soglia ${euroDaCent(soglia)}): versali sul conto condominiale (art. 1129 c. 7).`, '#/conti/versa', 'Versa in banca']);
+  return out;
+}
+
+// Scheda di un movimento con tutte le azioni possibili. sel: { tipo: 'pagamento'|'incasso'|'movimento', r, spesa? }
+export function schedaMovimento(c, d, sel) {
+  const r = sel.r;
+  const stornato = r.stornatoDa || r.stornoDi;
+  const righe = [['Data', dataIT(r.data)], ['Importo', euroDaCent(r.importo)]];
+  if (sel.tipo === 'pagamento') {
+    righe.push(['Spesa', sel.spesa?.descrizione || ''], ['Con quali soldi', NOME_METODO[r.metodo] || r.metodo], ['Come', r.mezzo || '']);
+  } else if (sel.tipo === 'incasso') {
+    righe.push(['Unità', nomeUnita(d.U[r.unitaId])], ['Ricevuta', r.numeroRicevuta || ''], ['Modo', `${r.mezzo || ''} → ${r.metodo === 'cassa' ? 'cassa' : 'conto'}`]);
+  } else {
+    righe.push(['Tipo', TIPI_MOV[r.tipo] || r.tipo], ['Descrizione', r.descrizione || '']);
+  }
+  if (r.note) righe.push(['Note', r.note]);
+  if (stornato) righe.push(['Stato', r.stornoDi ? 'Storno di un altro movimento' : 'Stornato']);
+  const azioni = [];
+  if (sel.tipo === 'pagamento') {
+    if (!stornato) azioni.push(['modo', 'Cambia modo di pagamento', 'primario']);
+    azioni.push(['spesa', 'Apri la spesa', '']);
+    if (!stornato) azioni.push(['storna', 'Storna il pagamento', 'rosso-t']);
+  } else if (sel.tipo === 'incasso') {
+    if (!stornato) azioni.push(['modo', 'Cambia modo di incasso', 'primario'], ['ricevuta', 'Ricevuta (WhatsApp / email)', '']);
+    azioni.push(['estratto', 'Estratto conto del condòmino', '']);
+    if (!stornato) azioni.push(['storna', 'Storna l\'incasso', 'rosso-t']);
+  } else if (!stornato) azioni.push(['storna', 'Storna il movimento', 'rosso-t']);
+  const v = document.createElement('div');
+  v.className = 'velo';
+  v.innerHTML = `<div class="dialogo"><h3>${{ pagamento: 'Pagamento', incasso: 'Incasso', movimento: 'Movimento' }[sel.tipo]}</h3>
+    ${righeDati(righe)}
+    ${azioni.map(([k, l, cl]) => `<button class="btn pieno ${cl}" data-az="${k}">${esc(l)}</button>`).join('')}
+    <button class="btn pieno" data-az="chiudi">Chiudi</button></div>`;
+  v.addEventListener('click', async (e) => {
+    if (e.target === v) { v.remove(); return; }
+    const az = e.target.closest('[data-az]')?.dataset.az;
+    if (!az) return;
+    v.remove();
+    if (az === 'chiudi') return;
+    if (sel.tipo === 'pagamento') {
+      if (az === 'modo') cambiaModoPagamento(r, d);
+      if (az === 'spesa') location.hash = `#/spesa/${r.spesaId}`;
+      if (az === 'storna') stornaPagamento(r);
+    } else if (sel.tipo === 'incasso') {
+      const q = await import('./viste-quote.js');
+      if (az === 'modo') cambiaModoIncasso(r);
+      if (az === 'ricevuta') q.apriRicevutaIncasso(c, r.id);
+      if (az === 'estratto') location.hash = `#/estratto/${r.unitaId}/${r.intestatario || 'proprietario'}`;
+      if (az === 'storna') q.stornaIncasso(r);
+    } else if (az === 'storna') stornaMovimento(r);
+  });
+  document.body.appendChild(v);
 }
 
 function nuovoMovimento(c, tipo, saldi) {

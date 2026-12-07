@@ -6,6 +6,7 @@ import { SCHEMI, RUOLI, disegnaCampi, leggiCampi, aggiornaVisibilita, mostraErro
 import { caricaDatiProva } from './seed.js';
 import {
   vistaTabelle, vistaVoci, vistaSpese, vistaSpesa, vistaConti, vistaRiparto, vistaRegistra, riepilogoHome,
+  avvisiSaldi,
 } from './viste-contabili.js';
 import { vistaPiani, vistaPiano, vistaCondomini, vistaEstratto, vistaMorosi, riepilogoQuote } from './viste-quote.js';
 import { euroDaCent } from './util.js';
@@ -14,7 +15,7 @@ import {
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.3.1';
+export const VERSIONE_APP = '0.3.2';
 
 // =============== Router ===============
 
@@ -32,6 +33,7 @@ const rotte = [
   [/^#\/spesa\/([\w-]+)$/, conCondominio(vistaSpesa), 'spese'],
   [/^#\/registra$/, conCondominio(vistaRegistra), 'registra'],
   [/^#\/conti$/, conCondominio(vistaConti), 'conti'],
+  [/^#\/conti\/(versa)$/, conCondominio(vistaConti), 'conti'],
   [/^#\/tabelle$/, conCondominio(vistaTabelle), 'altro'],
   [/^#\/voci$/, conCondominio(vistaVoci), 'altro'],
   [/^#\/riparto$/, conCondominio(vistaRiparto), 'altro'],
@@ -121,6 +123,7 @@ async function vistaHome(c) {
   avvisi.push(...rc.avvisi);
   const rq = await riepilogoQuote(c);
   if (rq.nMorosi) avvisi.unshift(['rosso', `${rq.nMorosi} posizioni morose per ${euroDaCent(rq.morosita)}.`, '#/morosi', 'Vedi']);
+  avvisi.unshift(...avvisiSaldi(c, rc.saldi)); // conto in rosso, cassa negativa o troppo piena: sempre in cima
   if (rc.saldi.anticipi > 0) avvisi.push(['giallo', `Anticipi da rimborsarti: ${euroDaCent(rc.saldi.anticipi)}.`, '#/conti', 'Conti']);
   if (!rq.nPiani) avvisi.push(['giallo', 'Nessun piano rate: registra le quote in vigore.', '#/piani', 'Crea']);
   for (const u of unita.sort(ordinaUnita)) {
@@ -146,8 +149,9 @@ async function vistaHome(c) {
     </div>
     <div class="due-btn"><a class="btn primario grande" href="#/registra" data-modo-home="pagamento">⚡ Paga una spesa</a>
       <a class="btn primario grande" href="#/registra" data-modo-home="incasso">💶 Incassa una quota</a></div>
-    <div class="numeri riepilogo-conti">
-      <a href="#/conti"><b>${euroDaCent(rc.saldi.cassa)}</b><span>in cassa</span></a>
+    <div class="numeri riepilogo-conti quattro">
+      <a href="#/conti" data-filtro-conti="cassa" class="${rc.saldi.cassa < 0 ? 'negativo' : ''}"><b class="${rc.saldi.cassa < 0 ? 'rosso-t' : ''}">${euroDaCent(rc.saldi.cassa)}</b><span>in cassa</span></a>
+      <a href="#/conti" data-filtro-conti="conto" class="${rc.saldi.conto < 0 ? 'negativo' : ''}"><b class="${rc.saldi.conto < 0 ? 'rosso-t' : ''}">${euroDaCent(rc.saldi.conto)}</b><span>sul conto</span></a>
       <a href="#/spese"><b>${euroDaCent(rc.daPagare)}</b><span>da pagare (${rc.nAperte})</span></a>
       <a href="#/morosi"><b class="${rq.morosita ? 'rosso-t' : ''}">${euroDaCent(rq.morosita)}</b><span>morosità</span></a>
     </div>
@@ -156,6 +160,7 @@ async function vistaHome(c) {
       <div class="card avviso ${col}"><span>${esc(txt)}</span>${link ? `<a class="btn piccolo" href="${link}">${etichetta}</a>` : ''}</div>`).join('')
       : '<div class="card avviso verde">Tutto in ordine.</div>'}
   `;
+  $main.querySelectorAll('[data-filtro-conti]').forEach((a) => (a.onclick = () => { stato.filtroConti = a.dataset.filtroConti; }));
   $main.querySelectorAll('[data-modo-home]').forEach((a) => (a.onclick = () => { stato.modoRegistra = a.dataset.modoHome; stato.incassoConto = null; }));
 }
 

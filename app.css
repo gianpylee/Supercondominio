@@ -196,3 +196,15 @@ table.tab { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .riga-ko td { color: var(--rosso); }
 tr.spenta { opacity: .5; }
 .estratto td { white-space: normal; vertical-align: top; }
+
+/* ---------- v0.3.2 ---------- */
+.numeri.quattro { display: grid; grid-template-columns: 1fr 1fr; }
+.numeri a.negativo, .saldo.negativo { background: var(--rosso-chiaro); border-color: #f3b8b2; }
+.voce.apribile { padding-right: 34px; }
+.voce .freccia { position: absolute; right: 12px; bottom: 10px; font-size: 1.4rem; color: var(--tenue); }
+.voce.apribile .importo { right: 34px; }
+.riga-apribile { cursor: pointer; }
+.link-azioni { color: var(--blu); }
+.etichetta-campo { display: block; font-size: .9rem; color: var(--tenue); margin: 4px 0 6px; }
+.chips-ko .chip { border-color: var(--rosso); }
+.dialogo .dati { margin-bottom: 10px; }

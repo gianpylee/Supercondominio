@@ -1,4 +1,4 @@
-# Super condominio – fasi 1, 2 e 3
+# Super condominio – fasi 1, 2 e 3 (v0.3.2)
 
 Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
 In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
