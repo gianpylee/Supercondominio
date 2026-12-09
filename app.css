@@ -208,3 +208,5 @@ tr.spenta { opacity: .5; }
 .etichetta-campo { display: block; font-size: .9rem; color: var(--tenue); margin: 4px 0 6px; }
 .chips-ko .chip { border-color: var(--rosso); }
 .dialogo .dati { margin-bottom: 10px; }
+
+.azione.unione { background: var(--giallo-chiaro); color: var(--giallo); }

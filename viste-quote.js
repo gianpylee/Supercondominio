@@ -471,11 +471,16 @@ export async function apriRicevutaIncasso(c, incassoId) {
   mostraRicevuta(c, x, i, x.sit.perFonte.get(i.id), R, await firma());
 }
 
+// Numero ricevuta: progressivo per anno con la lettera del dispositivo (es. 5/2026-T dal telefono, 5/2026-P dal PC),
+// così telefono e PC non creano mai due ricevute con lo stesso numero.
 async function prossimoNumeroRicevuta(c, data) {
   const anno = data.slice(0, 4);
+  const lettera = await db.letteraDispositivo();
   const tutti = await db.tutti('incassi', 'condominioId', c.id);
-  const max = tutti.map((i) => i.numeroRicevuta || '').filter((n) => n.endsWith('/' + anno)).map((n) => parseInt(n, 10)).reduce((a, b) => Math.max(a, b), 0);
-  return `${max + 1}/${anno}`;
+  const max = tutti.map((i) => i.numeroRicevuta || '')
+    .filter((n) => n.endsWith('/' + anno) || n.endsWith(`/${anno}-${lettera}`))
+    .map((n) => parseInt(n, 10)).reduce((a, b) => Math.max(a, b), 0);
+  return `${max + 1}/${anno}-${lettera}`;
 }
 
 // =============== INCASSO AL VOLO ===============

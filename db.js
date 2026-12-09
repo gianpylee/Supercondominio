@@ -152,7 +152,7 @@ export async function scriviImpostazione(chiave, valore) {
 export async function ultimaModificaDati() {
   const righe = await tutti('registro');
   let max = null;
-  for (const r of righe) if (r.azione !== 'backup' && r.azione !== 'ripristino' && (!max || r.ts > max)) max = r.ts;
+  for (const r of righe) if (!['backup', 'ripristino'].includes(r.azione) && (!max || r.ts > max)) max = r.ts;
   return max;
 }
 
@@ -160,7 +160,7 @@ export async function ultimaModificaDati() {
 export async function esportaTutto() {
   const dati = {};
   for (const a of [...Object.keys(ARCHIVI), ...ARCHIVI_SISTEMA]) dati[a] = await tutti(a);
-  return { app: 'Super condominio', versioneSchema: VERSIONE_SCHEMA, esportatoIl: oraISO(), dati };
+  return { app: 'Super condominio', versioneSchema: VERSIONE_SCHEMA, esportatoIl: oraISO(), dispositivo: await leggiImpostazione('dispositivo', ''), dati };
 }
 
 export function verificaBackup(obj) {
@@ -178,13 +178,15 @@ export function verificaBackup(obj) {
 // Sostituisce tutti i dati con quelli del backup, in un'unica operazione: o va tutto o niente.
 export async function sostituisciTutto(obj) {
   const db = await apri();
+  const lettera = await leggiImpostazione('dispositivo', null); // la lettera resta quella di questo dispositivo
   const nomi = [...Object.keys(ARCHIVI), ...ARCHIVI_SISTEMA];
   const tx = db.transaction(nomi, 'readwrite');
   for (const a of nomi) {
     const st = tx.objectStore(a);
     st.clear();
-    for (const r of obj.dati[a] || []) st.put(r);
+    for (const r of obj.dati[a] || []) if (!(a === 'impostazioni' && r.chiave === 'dispositivo')) st.put(r);
   }
+  if (lettera) tx.objectStore('impostazioni').put({ chiave: 'dispositivo', valore: lettera });
   await fine(tx);
 }
 
@@ -222,4 +224,81 @@ export async function salvaInsieme(operazioni, nota = '') {
   }
   await fine(tx);
   return risultati;
+}
+
+// =============== Unione dati tra dispositivi ===============
+// Confronta un backup di un altro dispositivo con i dati di questo, record per record.
+// Regole: i record nuovi si aggiungono; se un record esiste su entrambi vince la modifica più recente;
+// un record eliminato su un dispositivo (dal registro modifiche) viene eliminato anche sull'altro;
+// registro e foto si uniscono senza doppioni; le impostazioni restano quelle di ogni dispositivo.
+export async function preparaUnione(obj) {
+  // Riferimento per riconoscere i conflitti: l'ultima unione, oppure (la prima volta) l'ultimo invio dei dati da qui.
+  const ultimaUnione = (await leggiImpostazione('ultimaUnione', null)) || (await leggiImpostazione('ultimoBackup', null));
+  const regLocale = await tutti('registro');
+  const regRemoto = obj.dati.registro || [];
+  const idReg = new Set(regLocale.map((r) => r.id));
+  const registroNuovi = regRemoto.filter((r) => !idReg.has(r.id));
+  // Ultima eliminazione nota per ogni record, da entrambi i registri.
+  const elim = new Map();
+  for (const r of [...regLocale, ...regRemoto]) {
+    if (r.azione === 'elimina' && r.recordId && (!elim.has(r.recordId) || r.ts > elim.get(r.recordId))) elim.set(r.recordId, r.ts);
+  }
+  const piano = { archivi: {}, registroNuovi, conflitti: [], conteggi: { nuovi: 0, aggiornati: 0, eliminati: 0, ignorati: 0 } };
+  const uguali = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const a of Object.keys(ARCHIVI)) {
+    const locali = new Map((await tutti(a)).map((r) => [r.id, r]));
+    const remoti = obj.dati[a] || [];
+    const idRemoti = new Set(remoti.map((r) => r.id));
+    const op = { aggiungi: [], aggiorna: [], elimina: [] };
+    for (const r of remoti) {
+      const l = locali.get(r.id);
+      const tsElim = elim.get(r.id);
+      if (!l) {
+        if (tsElim && tsElim >= (r.modificatoIl || '')) { piano.conteggi.ignorati++; continue; }
+        op.aggiungi.push(r); piano.conteggi.nuovi++; continue;
+      }
+      if (uguali(l, r)) continue;
+      if ((r.modificatoIl || '') > (l.modificatoIl || '')) {
+        op.aggiorna.push(r); piano.conteggi.aggiornati++;
+        if (ultimaUnione && (l.modificatoIl || '') > ultimaUnione) piano.conflitti.push({ archivio: a, vince: 'altro dispositivo', locale: l, remoto: r });
+      } else if (ultimaUnione && (r.modificatoIl || '') > ultimaUnione) {
+        piano.conflitti.push({ archivio: a, vince: 'questo dispositivo', locale: l, remoto: r });
+      }
+    }
+    for (const [id, l] of locali) {
+      if (idRemoti.has(id)) continue;
+      const tsElim = elim.get(id);
+      if (tsElim && tsElim >= (l.modificatoIl || '')) { op.elimina.push(id); piano.conteggi.eliminati++; }
+    }
+    piano.archivi[a] = op;
+  }
+  return piano;
+}
+
+export async function applicaUnione(piano, nota, silenziosa = false) {
+  const db = await apri();
+  const utente = await utenteCorrente(db);
+  const nomi = [...Object.keys(piano.archivi), 'registro', 'impostazioni'];
+  const tx = db.transaction(nomi, 'readwrite');
+  for (const [a, op] of Object.entries(piano.archivi)) {
+    const st = tx.objectStore(a);
+    for (const r of [...op.aggiungi, ...op.aggiorna]) st.put(r);
+    for (const id of op.elimina) st.delete(id);
+  }
+  const reg = tx.objectStore('registro');
+  for (const r of piano.registroNuovi) reg.put(r);
+  const ora = oraISO();
+  if (!silenziosa) reg.put({ id: uid(), ts: ora, utente, azione: 'unione', archivio: null, recordId: null, prima: null, dopo: null, nota });
+  tx.objectStore('impostazioni').put({ chiave: 'ultimaUnione', valore: ora });
+  await fine(tx);
+}
+
+// Lettera del dispositivo, usata nel numero delle ricevute (es. 5/2026-T).
+export async function letteraDispositivo() {
+  let l = await leggiImpostazione('dispositivo', null);
+  if (!l) {
+    l = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'T' : 'P';
+    await scriviImpostazione('dispositivo', l);
+  }
+  return l;
 }

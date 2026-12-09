@@ -15,7 +15,7 @@ import {
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.3.2';
+export const VERSIONE_APP = '0.3.3';
 
 // =============== Router ===============
 
@@ -428,7 +428,7 @@ const NOMI_ARCHIVI = {
   tabelle: 'Tabella millesimale', voci: 'Voce di bilancio', spese: 'Spesa', pagamenti: 'Pagamento', movimenti: 'Movimento', allegati: 'Foto',
   piani: 'Piano rate', rate: 'Rata', incassi: 'Incasso', solleciti: 'Sollecito',
 };
-const NOMI_AZIONI = { crea: 'Creato', modifica: 'Modificato', elimina: 'Eliminato', backup: 'Backup', ripristino: 'Ripristino' };
+const NOMI_AZIONI = { crea: 'Creato', modifica: 'Modificato', elimina: 'Eliminato', backup: 'Backup', ripristino: 'Ripristino', unione: 'Unione dati' };
 const ETICHETTE = Object.fromEntries(Object.entries(SCHEMI).map(([a, sch]) => [a, Object.fromEntries(sch.filter((x) => x.k).map((x) => [x.k, x.l]))]));
 const NASCOSTI = new Set(['id', 'creatoIl', 'modificatoIl', 'condominioId', 'unitaId', 'spesaId', 'allegatoId', 'voceId', 'tabellaId', 'fornitoreId', 'stornoDi', 'stornatoDa', 'pianoId', 'rataScelta', 'soggettoId']);
 Object.assign(ETICHETTE, {
@@ -514,18 +514,18 @@ async function vistaRegistro() {
 
 // =============== BACKUP E IMPOSTAZIONI ===============
 
-function nomeFileBackup(ext) {
+function nomeFileBackup(ext, lettera = '') {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
-  return `super-condominio-backup-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
+  return `super-condominio-${lettera ? lettera + '-' : ''}${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.${ext}`;
 }
 
 // Prepara il file. Android non sempre accetta di condividere file .json: in quel caso si usa .txt (stesso contenuto).
 function preparaFile(obj) {
   const testo = JSON.stringify(obj, null, 1);
-  const json = new File([testo], nomeFileBackup('json'), { type: 'application/json' });
+  const json = new File([testo], nomeFileBackup('json', obj.dispositivo), { type: 'application/json' });
   if (navigator.canShare?.({ files: [json] })) return { file: json, condivisibile: true };
-  const txt = new File([testo], nomeFileBackup('txt'), { type: 'text/plain' });
+  const txt = new File([testo], nomeFileBackup('txt', obj.dispositivo), { type: 'text/plain' });
   if (navigator.canShare?.({ files: [txt] })) return { file: txt, condivisibile: true };
   return { file: json, condivisibile: false };
 }
@@ -534,7 +534,7 @@ async function esportaBackup(modo) {
   const obj = await db.esportaTutto();
   const { file } = preparaFile(obj);
   if (modo === 'condividi') {
-    try { await navigator.share({ files: [file], title: 'Backup Super condominio' }); }
+    try { await navigator.share({ files: [file], title: 'Dati Super condominio', text: 'Dati di Super condominio: sull\'altro dispositivo apri Backup → Unisci dati e scegli questo file.' }); }
     catch (err) { if (err.name === 'AbortError') { toast('Condivisione annullata: backup non registrato', 'ko'); return; } throw err; }
   } else {
     const a = document.createElement('a');
@@ -550,42 +550,115 @@ async function esportaBackup(modo) {
 }
 
 async function vistaBackup() {
-  const [sb, utente, protetta, prova] = await Promise.all([
+  const lettera = await db.letteraDispositivo();
+  const [sb, utente, protetta, prova, ultimaUnione] = await Promise.all([
     statoBackup(), db.leggiImpostazione('utente', 'Amministratore'),
     navigator.storage?.persisted ? navigator.storage.persisted() : Promise.resolve(false),
-    db.esportaTutto(),
+    db.esportaTutto(), db.leggiImpostazione('ultimaUnione', null),
   ]);
   const condivisibile = !!navigator.share && preparaFile(prova).condivisibile;
   const conta = Object.fromEntries(Object.entries(prova.dati).map(([k, v]) => [k, v.length]));
+  const dove = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'nel telefono' : 'nel computer';
   $main.innerHTML = `
     <div class="card ${sb.mancante ? 'avviso rosso' : 'avviso verde'} colonna">
       <b>${sb.mancante ? 'Ci sono modifiche non salvate nel backup' : 'Backup aggiornato'}</b>
       <span>Ultimo backup: ${sb.ultimo ? dataOraIT(sb.ultimo) : 'mai'}</span>
       <span>Ultima modifica ai dati: ${sb.modifica ? dataOraIT(sb.modifica) : '—'}</span>
+      <span>Ultima unione con l'altro dispositivo: ${ultimaUnione ? dataOraIT(ultimaUnione) : 'mai'}</span>
     </div>
     <div class="card">
-      <h3>Esporta backup</h3>
-      <p class="tenue">Il file contiene tutti i dati: ${conta.condomini} condomini, ${conta.unita} unità, ${conta.soggetti} soggetti, ${conta.fornitori} fornitori, ${conta.spese || 0} spese, ${conta.pagamenti || 0} pagamenti, ${conta.rate || 0} rate, ${conta.incassi || 0} incassi, ${conta.allegati || 0} foto, ${conta.registro} righe di registro.</p>
-      ${condivisibile ? '<button class="btn primario pieno" id="b-cond">Condividi (Drive, email, WhatsApp…)</button>' : ''}
-      <button class="btn ${condivisibile ? '' : 'primario'} pieno" id="b-scarica">Salva nel telefono (Download)</button>
+      <h3>1 · Invia i dati</h3>
+      <p class="tenue">Crea il file con tutti i dati (${conta.condomini} condomini, ${conta.spese || 0} spese, ${conta.incassi || 0} incassi, ${conta.allegati || 0} foto…). Vale come backup e per passare i dati all'altro dispositivo.</p>
+      ${condivisibile ? '<button class="btn primario pieno" id="b-cond">Condividi (Gmail, Drive, WhatsApp…)</button>' : ''}
+      <button class="btn ${condivisibile ? '' : 'primario'} pieno" id="b-scarica">Salva ${dove} (Download)</button>
+      ${condivisibile ? '' : '<p class="tenue">Poi allega il file scaricato a una email.</p>'}
     </div>
     <div class="card">
-      <h3>Ripristina da backup</h3>
-      <p class="tenue">Sostituisce <b>tutti</b> i dati di questo telefono con quelli del file. Prima ti mostro cosa contiene.</p>
-      <label class="btn pieno">Scegli il file di backup<input type="file" id="f-rip" accept=".json,.txt,application/json,text/plain" hidden></label>
+      <h3>2 · Unisci dati da un altro dispositivo</h3>
+      <p class="tenue">Aggiunge e aggiorna i dati con quelli del file, senza perdere quello che hai registrato qui. Prima ti mostro cosa cambia.</p>
+      <label class="btn primario pieno">Scegli il file ricevuto<input type="file" id="f-unisci" accept=".json,.txt,application/json,text/plain" hidden></label>
+    </div>
+    <div class="card">
+      <h3>Ripristino d'emergenza</h3>
+      <p class="tenue">Sostituisce <b>tutti</b> i dati di questo dispositivo con quelli del file. Usalo solo per recuperare i dati, per esempio con un telefono nuovo.</p>
+      <label class="btn pieno">Ripristina da un file<input type="file" id="f-rip" accept=".json,.txt,application/json,text/plain" hidden></label>
     </div>
     <div class="card">
       <h3>Impostazioni</h3>
-      <label class="campo"><span>Nome di chi usa l'app (compare nel registro modifiche)</span>
+      <label class="campo"><span>Nome di chi usa l'app (compare nel registro modifiche e firma ricevute e solleciti)</span>
         <input type="text" id="i-utente" value="${esc(utente)}"></label>
-      <p class="tenue">Memoria protetta dal sistema: <b>${protetta ? 'sì' : 'no'}</b>${protetta ? '' : ' — installa l\'app sulla schermata Home per aumentare la protezione.'}</p>
+      <label class="campo"><span>Lettera di questo dispositivo (nel numero delle ricevute, es. 5/2026-${esc(lettera)})</span>
+        <input type="text" id="i-lettera" maxlength="1" value="${esc(lettera)}" autocapitalize="characters"></label>
+      <p class="tenue">Telefono e PC devono avere lettere diverse (di solito T e P).</p>
+      <p class="tenue">Memoria protetta dal sistema: <b>${protetta ? 'sì' : 'no'}</b>${protetta ? '' : ' — installa l\'app per aumentare la protezione.'}</p>
       <p class="tenue">Versione app ${VERSIONE_APP} · dati versione ${db.VERSIONE_SCHEMA}</p>
     </div>`;
   document.getElementById('b-cond')?.addEventListener('click', () => esportaBackup('condividi').catch((e) => toast(e.message, 'ko')));
   document.getElementById('b-scarica').onclick = () => esportaBackup('scarica').catch((e) => toast(e.message, 'ko'));
   const iu = document.getElementById('i-utente');
   iu.onchange = async () => { await db.scriviImpostazione('utente', iu.value.trim() || 'Amministratore'); toast('Nome salvato'); };
+  const il = document.getElementById('i-lettera');
+  il.onchange = async () => {
+    const v = il.value.trim().toUpperCase();
+    if (!/^[A-Z]$/.test(v)) { toast('Usa una sola lettera, es. T o P', 'ko'); il.value = lettera; return; }
+    await db.scriviImpostazione('dispositivo', v); toast('Lettera salvata'); disegna();
+  };
+  document.getElementById('f-unisci').onchange = (e) => unisci(e.target.files[0]).finally(() => (e.target.value = ''));
   document.getElementById('f-rip').onchange = (e) => ripristina(e.target.files[0]).finally(() => (e.target.value = ''));
+}
+
+const NOMI_ARCH_UNIONE = {
+  condomini: 'condominio', unita: 'unità', soggetti: 'soggetto', titolarita: 'titolarità', fornitori: 'fornitore', tabelle: 'tabella',
+  voci: 'voce', spese: 'spesa', pagamenti: 'pagamento', movimenti: 'movimento', allegati: 'foto', piani: 'piano rate', rate: 'rata',
+  incassi: 'incasso', solleciti: 'sollecito',
+};
+const descrUnione = (a, r) => r.denominazione || r.descrizione || r.nome || r.ragioneSociale || (r.cognome ? `${r.cognome} ${r.nome}` : '')
+  || (r.numeroRicevuta ? 'ricevuta ' + r.numeroRicevuta : '') || (r.importo != null ? euroDaCent(r.importo) : '') || a;
+
+async function unisci(file) {
+  if (!file) return;
+  let obj;
+  try { obj = JSON.parse(await file.text()); } catch { toast('Il file non è leggibile', 'ko'); return; }
+  const errori = db.verificaBackup(obj);
+  if (errori.length) { toast(errori[0], 'ko'); return; }
+  const mia = await db.letteraDispositivo();
+  if (obj.dispositivo && obj.dispositivo === mia) {
+    const ok = await conferma({ titolo: 'File dello stesso dispositivo?', testo: `Il file è stato creato da un dispositivo con la lettera ${mia}, la stessa di questo. Se è l'altro dispositivo, cambia la lettera su uno dei due prima di registrare nuovi incassi. Continuo con l'unione?`, ok: 'Continua' });
+    if (!ok) return;
+  }
+  const piano = await db.preparaUnione(obj);
+  const c = piano.conteggi;
+  if (!c.nuovi && !c.aggiornati && !c.eliminati) {
+    // Nessun dato diverso: al massimo si allinea il registro modifiche, senza chiedere nulla.
+    if (piano.registroNuovi.length) await db.applicaUnione(piano, '', true);
+    toast('I dati sono già allineati: niente da unire');
+    return;
+  }
+  const conflitti = piano.conflitti.slice(0, 15).map((x) => `<li>${esc(NOMI_ARCH_UNIONE[x.archivio] || x.archivio)}: ${esc(descrUnione(x.archivio, x.remoto))} – vince <b>${esc(x.vince)}</b> (modifica più recente)</li>`).join('');
+  const ok = await conferma({
+    titolo: 'Unire questi dati?',
+    testo: `File del ${dataOraIT(obj.esportatoIl)}${obj.dispositivo ? ' dal dispositivo ' + obj.dispositivo : ''}.`,
+    htmlExtra: `<ul class="riepilogo"><li>Nuovi: <b>${c.nuovi}</b></li><li>Aggiornati: <b>${c.aggiornati}</b></li><li>Eliminati: <b>${c.eliminati}</b></li>
+      ${c.ignorati ? `<li>Non aggiunti perché eliminati qui: <b>${c.ignorati}</b></li>` : ''}</ul>
+      ${piano.conflitti.length ? `<p><b>Modificati su entrambi i dispositivi (${piano.conflitti.length}):</b></p><ul class="riepilogo">${conflitti}</ul>` : '<p class="tenue">Nessun conflitto.</p>'}`,
+    ok: 'Unisci',
+  });
+  if (!ok) return;
+  await db.applicaUnione(piano, `Unione con file del ${dataOraIT(obj.esportatoIl)}${obj.dispositivo ? ' (' + obj.dispositivo + ')' : ''}: ${c.nuovi} nuovi, ${c.aggiornati} aggiornati, ${c.eliminati} eliminati`);
+  // Controllo ricevute con lo stesso numero (possibili solo se due dispositivi hanno la stessa lettera).
+  const incassi = await db.tutti('incassi');
+  const visti = new Map(); const doppi = new Set();
+  for (const i of incassi) {
+    if (!i.numeroRicevuta || i.stornoDi) continue;
+    const k = `${i.condominioId}|${i.numeroRicevuta}`;
+    if (visti.has(k) && visti.get(k) !== i.id) doppi.add(i.numeroRicevuta); else visti.set(k, i.id);
+  }
+  stato.condominioId = null;
+  toast(`Dati uniti: ${c.nuovi} nuovi, ${c.aggiornati} aggiornati, ${c.eliminati} eliminati`);
+  await disegna();
+  if (doppi.size) {
+    await conferma({ titolo: 'Ricevute con lo stesso numero', testo: `Attenzione: ci sono ricevute con numero uguale: ${[...doppi].join(', ')}. Controlla che telefono e PC abbiano lettere diverse.`, ok: 'Ho capito' });
+  }
 }
 
 async function ripristina(file) {
