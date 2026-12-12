@@ -82,7 +82,8 @@ export function apriModulo({ titolo, schema, record = {}, controlli, onSalva, on
 }
 
 export const nomeSoggetto = (s) => (s ? (s.tipo === 'giuridica' ? s.ragioneSociale : `${s.cognome} ${s.nome}`) : '(soggetto eliminato)');
-export const nomeUnita = (u) => (u ? `${u.scala ? 'Scala ' + u.scala + ' · ' : ''}Int. ${u.interno}${u.piano ? ' · P. ' + u.piano : ''}` : '(unità eliminata)');
+// Etichetta dell'unità: prima il piano, poi l'interno (es. "Scala A · Piano 1 · Int. 3").
+export const nomeUnita = (u) => (u ? `${u.scala ? 'Scala ' + u.scala + ' · ' : ''}${u.piano ? 'Piano ' + u.piano + ' · ' : ''}Int. ${u.interno}` : '(unità eliminata)');
 export const attiva = (t) => (!t.dal || t.dal <= oggi()) && (!t.al || t.al >= oggi());
 export const ordinaUnita = (a, b) => (a.scala || '').localeCompare(b.scala || '') || (a.interno || '').localeCompare(b.interno || '', 'it', { numeric: true });
 

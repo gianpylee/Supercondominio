@@ -15,7 +15,7 @@ import {
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.3.3';
+export const VERSIONE_APP = '0.3.4';
 
 // =============== Router ===============
 

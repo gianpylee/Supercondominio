@@ -61,7 +61,24 @@ export async function vistaTabelle(c) {
   $main.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => modificaTabella(c, d, d.T[b.dataset.id])));
 }
 
-function modificaTabella(c, d, t) {
+// Nomi dei titolari attivi di ogni unità, per riconoscerle meglio (es. "Rossi Mario · Ricci Marco (inquilino)").
+async function nomiTitolari(d) {
+  const soggetti = Object.fromEntries((await db.tutti('soggetti')).map((s) => [s.id, s]));
+  const o = oggi();
+  const out = {};
+  const ordine = ['proprietario', 'nudo proprietario', 'usufruttuario', 'inquilino'];
+  for (const t of [...d.titolarita].sort((a, b) => ordine.indexOf(a.ruolo) - ordine.indexOf(b.ruolo))) {
+    if (!d.U[t.unitaId] || (t.dal && t.dal > o) || (t.al && t.al < o)) continue;
+    const s = soggetti[t.soggettoId];
+    if (!s) continue;
+    const nome = s.tipo === 'giuridica' ? s.ragioneSociale : `${s.cognome} ${s.nome}`;
+    (out[t.unitaId] ||= []).push(t.ruolo === 'proprietario' ? nome : `${nome} (${t.ruolo})`);
+  }
+  return out;
+}
+
+async function modificaTabella(c, d, t) {
+  const nomi = await nomiTitolari(d);
   const crit = t.criterio || 'millesimi';
   const quote = Object.fromEntries((t.quote || []).map((q) => [q.unitaId, q.mill]));
   const s = document.createElement('div');
@@ -75,7 +92,7 @@ function modificaTabella(c, d, t) {
         <option value="uguali" ${crit === 'uguali' ? 'selected' : ''}>Parti uguali tra le unità scelte</option></select></label>
       <p class="tenue" id="spieg"></p>
       <div class="griglia-mill">${d.unita.map((u) => `<label class="riga-mill">
-        <span>${esc(nomeUnita(u))}<small>${esc(u.descrizione || '')}</small></span>
+        <span>${esc(nomeUnita(u))}<small>${esc((nomi[u.id] || ['nessun titolare']).join(' · '))}</small>${u.descrizione ? `<small>${esc(u.descrizione)}</small>` : ''}</span>
         <input class="mill" data-u="${u.id}" inputmode="decimal" placeholder="esclusa" value="${quote[u.id] ? millIT(quote[u.id]) : ''}">
         <input class="ugu" type="checkbox" data-u="${u.id}" ${quote[u.id] ? 'checked' : ''}></label>`).join('')}</div>
       <div class="totale-mill" id="tot"></div>
