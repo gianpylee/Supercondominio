@@ -221,3 +221,29 @@ nav.basso a.centrale.attivo .ico { box-shadow: 0 0 0 4px var(--blu-chiaro), 0 3p
 
 .tab td small.tenue { white-space: normal; font-size: .78rem; }
 .griglia-rate td:first-child { min-width: 150px; white-space: normal; }
+
+/* ---------- Bilancio ---------- */
+details.sez > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; }
+details.sez > summary::after { content: '▾'; color: var(--tenue); }
+details.sez:not([open]) > summary::after { content: '▸'; }
+details.sez > summary h3 { margin: 0; }
+details.sez[open] > summary { margin-bottom: 8px; }
+.tab tr.tot td { font-weight: 700; border-top: 2px solid var(--bordo); }
+.tab th[colspan] { padding-top: 14px; color: var(--blu); font-size: .85rem; }
+.controlli { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: .92rem; }
+.controlli li span:first-child { font-weight: 800; margin-right: 6px; }
+textarea.nota { width: 100%; font: inherit; font-size: .92rem; padding: 10px; border: 1px solid var(--bordo); border-radius: 10px; }
+h4 { margin: 16px 0 6px; font-size: .95rem; }
+@media print {
+  .barra, nav.basso, .fab, .nascondi-stampa, .toast { display: none !important; }
+  body { background: #fff; padding: 0; font-size: 11pt; }
+  main { max-width: none; padding: 0; }
+  .card { border: 0; padding: 0 0 10px; break-inside: avoid-page; }
+  details.sez > summary::after { content: ''; }
+  .tabella-scorre { overflow: visible; }
+  .tab th, .tab td { white-space: normal; }
+  textarea.nota { border: 0; resize: none; height: auto; }
+}
+
+.tab.fin td:first-child { white-space: normal; }
+.tab.fin td.num { width: 1%; }

@@ -1,4 +1,4 @@
-# Super condominio – fasi 1, 2 e 3 (v0.3.8)
+# Super condominio – fasi 1, 2 e 3 (v0.4.0)
 
 Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
 In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
@@ -28,7 +28,13 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 - Ricevuta numerata come messaggio WhatsApp o email
 - Estratto conto per condòmino, elenco morosi, solleciti (1°, 2°, diffida) con storico
 
-## Scambio dati tra telefono e PC (v0.3.8)
+## Bilancio consuntivo (v0.4.0)
+- Altro → Bilancio: per esercizio e gestione (ordinaria/straordinaria)
+- Riepilogo finanziario, consuntivo per voce vs preventivo, stato di riparto, registro, nota sintetica, quadrature
+- Spese e incassi entrano nell'esercizio della loro data reale, oppure della "data di bilancio" se compilata
+- Chiusura esercizio: conguaglio per unità = quota a consuntivo − rate emesse, riportato negli estratti conto
+
+## Scambio dati tra telefono e PC (v0.4.0)
 - Backup → "Invia i dati": crea il file (Condividi su Gmail dal telefono, Salva e allega dal PC)
 - Backup → "Unisci dati da un altro dispositivo": aggiunge i nuovi, tiene la modifica più recente, propaga le eliminazioni
 - Ricevute numerate con la lettera del dispositivo (es. 5/2026-T e 5/2026-P)
@@ -36,7 +42,7 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 
 ## Pubblicare su GitHub Pages
 1. Crea su GitHub un nuovo repository, per esempio `super-condominio`.
-2. Tocca "uploading an existing file", seleziona tutti i 19 file di questa cartella e premi "Commit changes".
+2. Tocca "uploading an existing file", seleziona tutti i 20 file di questa cartella e premi "Commit changes".
 3. Vai in Settings → Pages e scegli Branch `main`, cartella `/ (root)`, poi Save.
 4. Dopo un paio di minuti l'app è su `https://TUO-UTENTE.github.io/super-condominio/`.
 
@@ -53,6 +59,7 @@ Il telefono mostrerà "Nuova versione disponibile – tocca per aggiornare". I d
 - `ui.js` – funzioni di interfaccia condivise
 - `viste-contabili.js` – tabelle, voci, spese, pagamenti, conti, riparto, Registra al volo
 - `contabilita.js` – calcoli (riparto, ritenuta, saldi, abbinamenti)
+- `viste-bilancio.js` – bilancio consuntivo e chiusura esercizio
 - `viste-quote.js` – piani rate, incassi, estratti conto, morosi e solleciti
 - `scanner.js`, `jsqr.js` – lettura foto, QR code e testo
 - `forms.js` – campi dei moduli e controlli

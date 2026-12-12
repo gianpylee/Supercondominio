@@ -5,8 +5,8 @@
 import { uid, oraISO } from './util.js';
 
 const NOME_DB = 'super-condominio';
-const VERSIONE_DB = 3;
-export const VERSIONE_SCHEMA = 3;
+const VERSIONE_DB = 4;
+export const VERSIONE_SCHEMA = 4;
 
 // Archivi dati e loro indici.
 export const ARCHIVI = {
@@ -27,6 +27,8 @@ export const ARCHIVI = {
   rate: ['condominioId', 'pianoId', 'unitaId'],
   incassi: ['condominioId', 'unitaId'],
   solleciti: ['condominioId', 'unitaId'],
+  // bilancio
+  bilanci: ['condominioId'],
 };
 // Archivi di cui nel registro si annota solo l'evento, non il contenuto (es. foto).
 const SENZA_CONTENUTO_NEL_REGISTRO = new Set(['allegati']);
@@ -52,8 +54,17 @@ function apri() {
       }
       if (!db.objectStoreNames.contains('impostazioni')) db.createObjectStore('impostazioni', { keyPath: 'chiave' });
     };
-    req.onsuccess = () => ok(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Se una versione più nuova dell'app (es. in un'altra finestra) deve aggiornare i dati, chiudo e ricarico.
+      db.onversionchange = () => { db.close(); location.reload(); };
+      ok(db);
+    };
     req.onerror = () => ko(req.error);
+    req.onblocked = () => {
+      const m = document.getElementById('main');
+      if (m) m.innerHTML = '<div class="card avviso giallo">Aggiornamento dei dati in corso: chiudi le altre finestre di Super condominio aperte (anche l\'app installata) e ricarica questa pagina.</div>';
+    };
   });
   return dbPromessa;
 }

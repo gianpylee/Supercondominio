@@ -207,6 +207,18 @@ function modificaVoce(c, d, v) {
 
 // =============== SPESE ===============
 
+// Se la data cade in un esercizio già chiuso, chiede conferma prima di salvare. Restituisce true per procedere.
+export async function avvisoEsercizioChiuso(c, data, gestione = 'ordinaria') {
+  if (!data) return true;
+  const chiusi = (await db.tutti('bilanci', 'condominioId', c.id)).filter((b) => b.chiuso && b.gestione === gestione && data >= b.dal && data <= b.al);
+  if (!chiusi.length) return true;
+  return conferma({
+    titolo: 'Esercizio già chiuso',
+    testo: `La data ${dataIT(data)} cade nell'esercizio ${chiusi[0].nome}, già chiuso con il conguaglio. La modifica cambia il consuntivo ma non il conguaglio già riportato: dovrai riaprire e richiudere l'esercizio. Salvare comunque?`,
+    ok: 'Salva comunque',
+  });
+}
+
 // Tabella proposta per una spesa: quella della voce; se la voce non ne ha, la tabella generale (o l'unica registrata).
 export function tabellaPredefinita(d, voceId) {
   const daVoce = d.V[voceId]?.tabellaId;
@@ -230,6 +242,7 @@ function schemaSpesa(d, s = {}) {
   const voci = d.voci.filter((v) => v.attiva !== false || v.id === s.voceId).sort((a, b) => a.nome.localeCompare(b.nome));
   return [
     { k: 'data', l: 'Data del documento', t: 'date', obbl: true, pred: oggi() },
+    { k: 'dataBilancio', l: 'Data di bilancio (facoltativa)', t: 'date', aiuto: 'Solo se la spesa va in un esercizio diverso da quello della data del documento.' },
     { k: 'fornitoreId', l: 'Fornitore', t: 'select', vuota: true, opzioni: forn.map((f) => [f.id, f.ragioneSociale]) },
     { k: 'descrizione', l: 'Descrizione', t: 'text', obbl: true, aiuto: 'Es. Bolletta luce nov. 2026' },
     { k: 'voceId', l: 'Voce di bilancio', t: 'select', vuota: true, obbl: true, opzioni: voci.map((v) => [v.id, `${v.nome}${v.tipo === 'straordinaria' ? ' (straord.)' : ''}`]) },
@@ -290,6 +303,7 @@ export async function modificaSpesa(c, d, s = {}, dopo) {
     controlli: async (x) => {
       const e = completaSpesa(x, d);
       if (s.id && !e.totale && nettoDaPagare(x) < pagato) e.totale = `Già pagati ${euroDaCent(pagato)}: il netto non può essere inferiore`;
+      if (!Object.keys(e).length && !(await avvisoEsercizioChiuso(c, x.dataBilancio || x.data, x.gestione))) return { data: 'Esercizio chiuso: salvataggio annullato' };
       if (!Object.keys(e).length && x.statoPag === 'pagata' && x.pag_metodo === 'cassa') return avvisoCassa(d, nettoDaPagare(x), 'pag_metodo');
       return e;
     },
@@ -661,7 +675,7 @@ export async function vistaRiparto(c) {
   const d = await caricaContabilita(c);
   const anno = oggi().slice(0, 4);
   const f = (stato.filtriRiparto ||= { da: `${anno}-01-01`, a: `${anno}-12-31`, gestione: 'ordinaria' });
-  const spese = d.spese.filter((s) => !s.annullata && s.data >= f.da && s.data <= f.a && (f.gestione === 'tutte' || s.gestione === f.gestione));
+  const spese = d.spese.filter((s) => { const e = s.dataBilancio || s.data; return !s.annullata && e >= f.da && e <= f.a && (f.gestione === 'tutte' || s.gestione === f.gestione); });
   const perUnita = Object.fromEntries(d.unita.map((u) => [u.id, { u, tot: 0, prop: 0, inq: 0 }]));
   const senzaTabella = [];
   const perVoce = {};
@@ -819,6 +833,7 @@ function nuovaSpesaRapida(c, d, base, giaPagata, fotoDataUrl, dopo) {
     alCambio: collegaTabellaAVoce(d),
     controlli: async (x) => {
       const e = completaSpesa(x, d);
+      if (!Object.keys(e).length && !(await avvisoEsercizioChiuso(c, x.dataBilancio || x.data, x.gestione))) return { data: 'Esercizio chiuso: salvataggio annullato' };
       if (!Object.keys(e).length && giaPagata && x.pag_metodo === 'cassa') return avvisoCassa(d, nettoDaPagare(x), 'pag_metodo');
       return e;
     },

@@ -1,10 +1,10 @@
 // Service worker: permette di aprire l'app anche senza connessione.
 // Quando pubblichi una nuova versione, cambia il numero qui sotto.
-const VERSIONE = 'sc-v0.3.8';
+const VERSIONE = 'sc-v0.4.0';
 const FILE = [
   './', './index.html', './manifest.webmanifest', './app.css',
   './app.js', './db.js', './util.js', './forms.js', './seed.js', './ui.js',
-  './contabilita.js', './viste-contabili.js', './scanner.js', './jsqr.js', './viste-quote.js',
+  './contabilita.js', './viste-contabili.js', './scanner.js', './jsqr.js', './viste-quote.js', './viste-bilancio.js',
   './icon-192.png', './icon-512.png', './maskable-512.png',
 ];
 

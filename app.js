@@ -9,13 +9,14 @@ import {
   avvisiSaldi,
 } from './viste-contabili.js';
 import { vistaPiani, vistaPiano, vistaCondomini, vistaEstratto, vistaMorosi, riepilogoQuote } from './viste-quote.js';
+import { vistaBilancio } from './viste-bilancio.js';
 import { euroDaCent } from './util.js';
 import {
   stato, $main, $titolo, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, attiva, ordinaUnita, controlloQuote,
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.3.8';
+export const VERSIONE_APP = '0.4.0';
 
 // =============== Router ===============
 
@@ -43,6 +44,7 @@ const rotte = [
   [/^#\/condomini$/, conCondominio(vistaCondomini), 'altro'],
   [/^#\/estratto\/([\w-]+)\/(\w+)$/, conCondominio(vistaEstratto), 'altro'],
   [/^#\/morosi$/, conCondominio(vistaMorosi), 'altro'],
+  [/^#\/bilancio$/, conCondominio(vistaBilancio), 'altro'],
 ];
 
 // Le schermate contabili richiedono un condominio selezionato.
@@ -55,6 +57,7 @@ async function vistaAltro() {
   const sb = await statoBackup();
   const voci = [
     ['#/anagrafiche/condominio', '🏢', 'Anagrafiche', 'Condominio, unità, soggetti, fornitori'],
+    ['#/bilancio', '📊', 'Bilancio consuntivo', 'Rendiconto, stato di riparto, conguagli, chiusura esercizio'],
     ['#/condomini', '👥', 'Condòmini ed estratti conto', 'Saldo, rate, versamenti, promemoria'],
     ['#/morosi', '⚠', 'Morosi e solleciti', 'Chi è in ritardo e da quanto'],
     ['#/piani', '📅', 'Piani rate e preventivo', 'Quote in vigore o calcolate dal preventivo'],
@@ -76,7 +79,7 @@ async function disegna() {
   // Nome della pagina in alto, sopra il nome del condominio.
   const NOMI_PAGINE = { home: 'Home', spese: 'Spese', registra: stato.modoRegistra === 'incasso' ? 'Incassa una quota' : 'Registra', conti: 'Conti', altro: 'Altro' };
   const pagina = { '#/registro': 'Registro modifiche', '#/backup': 'Backup e impostazioni', '#/tabelle': 'Tabelle millesimali', '#/voci': 'Voci di bilancio',
-    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti' }[h]
+    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti', '#/bilancio': 'Bilancio' }[h]
     || (h.startsWith('#/anagrafiche') || h.startsWith('#/unita') || h.startsWith('#/soggetto') ? 'Anagrafiche'
       : h.startsWith('#/spesa/') ? 'Spesa' : h.startsWith('#/estratto') ? 'Estratto conto' : h.startsWith('#/piano/') ? 'Piano rate' : NOMI_PAGINE[r[2]]);
   document.getElementById('titolo-pagina').textContent = pagina;
@@ -433,7 +436,7 @@ function modificaFornitore(f) {
 const NOMI_ARCHIVI = {
   condomini: 'Condominio', unita: 'Unità', soggetti: 'Soggetto', titolarita: 'Titolarità', fornitori: 'Fornitore',
   tabelle: 'Tabella millesimale', voci: 'Voce di bilancio', spese: 'Spesa', pagamenti: 'Pagamento', movimenti: 'Movimento', allegati: 'Foto',
-  piani: 'Piano rate', rate: 'Rata', incassi: 'Incasso', solleciti: 'Sollecito',
+  piani: 'Piano rate', rate: 'Rata', incassi: 'Incasso', solleciti: 'Sollecito', bilanci: 'Bilancio',
 };
 const NOMI_AZIONI = { crea: 'Creato', modifica: 'Modificato', elimina: 'Eliminato', backup: 'Backup', ripristino: 'Ripristino', unione: 'Unione dati' };
 const ETICHETTE = Object.fromEntries(Object.entries(SCHEMI).map(([a, sch]) => [a, Object.fromEntries(sch.filter((x) => x.k).map((x) => [x.k, x.l]))]));
@@ -486,6 +489,7 @@ async function vistaRegistro() {
     if (r.archivio === 'movimenti') return `${x.tipo} · ${euroDaCent(x.importo)}`;
     if (r.archivio === 'allegati') return 'Foto ricevuta';
     if (r.archivio === 'piani') return x.nome;
+    if (r.archivio === 'bilanci') return `Esercizio ${x.nome} (${x.gestione})${x.chiuso ? ' – chiuso' : ''}`;
     if (r.archivio === 'rate') return `${x.descrizione || ''} · ${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
     if (r.archivio === 'incassi') return `${x.numeroRicevuta ? 'Ric. ' + x.numeroRicevuta + ' · ' : ''}${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
     if (r.archivio === 'solleciti') return `${x.livello} · ${nomeUnita(un[x.unitaId])}`;

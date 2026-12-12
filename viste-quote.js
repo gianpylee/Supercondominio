@@ -5,7 +5,7 @@ import { esc, dataIT, oggi, euroDaCent, centDaTesto, percIT, uid, giorniTra, for
 import {
   ripartisci, pesiTabella, dividiInRate, generaScadenze, quoteDaPreventivo, allocaIncassi, situazione,
 } from './contabilita.js';
-import { caricaContabilita, MEZZI_INCASSO, schedaMovimento, nomiTitolari } from './viste-contabili.js';
+import { caricaContabilita, MEZZI_INCASSO, schedaMovimento, nomiTitolari, avvisoEsercizioChiuso } from './viste-contabili.js';
 import {
   stato, $main, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, ridisegna, campoRicerca, collegaRicerca,
 } from './ui.js';
@@ -17,14 +17,14 @@ const RUOLI_PROP = ['proprietario', 'nudo proprietario', 'usufruttuario'];
 const centInput = (v) => (v == null || v === 0 ? '' : (v / 100).toFixed(2).replace('.', ','));
 
 // ---------- Dati ----------
-async function caricaQuote(c) {
+export async function caricaQuote(c) {
   const d = await caricaContabilita(c);
   const [piani, rate, solleciti, soggetti] = await Promise.all([
     db.tutti('piani', 'condominioId', c.id), db.tutti('rate', 'condominioId', c.id), db.tutti('solleciti', 'condominioId', c.id), db.tutti('soggetti'),
   ]);
   const S = Object.fromEntries(soggetti.map((s) => [s.id, s]));
   const P = Object.fromEntries(piani.map((p) => [p.id, p]));
-  const rateValide = rate.filter((r) => r.pianoId === 'pregresso' || (P[r.pianoId] && !P[r.pianoId].annullato));
+  const rateValide = rate.filter((r) => r.pianoId === 'pregresso' || r.pianoId === 'conguaglio' || (P[r.pianoId] && !P[r.pianoId].annullato));
   // "Conti" dei condòmini: unità + intestatario (proprietario o inquilino).
   const conti = new Map();
   const conto = (unitaId, intest) => {
@@ -521,6 +521,8 @@ export async function vistaIncassa(c, testa = '') {
       <p class="${B.mezzo ? 'tenue' : B.mezzoMancante ? 'rosso-t' : 'tenue'}">${!B.mezzo ? 'Scegli il modo: contanti vanno in cassa, bonifico, assegno e POS sul conto.' : B.mezzo === 'Contanti' ? 'Entra nella cassa del condominio.' : 'Entra nel conto condominiale.'}</p>
       ${x.persone.length > 1 ? `<label class="campo"><span>Versato da</span><select id="i-sog">${x.persone.map((p) => `<option value="${p.id}" ${B.soggettoId === p.id ? 'selected' : ''}>${esc(nomeSoggetto(p))}</option>`).join('')}</select></label>` : ''}
       <label class="campo"><span>Data</span><input type="date" id="i-data" value="${B.data}"></label>
+      <details ${B.dataBilancio ? 'open' : ''}><summary>Data di bilancio (facoltativa)</summary>
+        <label class="campo"><span>Solo se il versamento va in un esercizio diverso da quello della data</span><input type="date" id="i-databil" value="${B.dataBilancio || ''}"></label></details>
       <label class="campo"><span>Abbina prima a</span><select id="i-scelta"><option value="">Automatico: dalla rata più vecchia</option>
         ${aperte.map((r) => `<option value="${r.id}" ${B.scelta === r.id ? 'selected' : ''}>${esc(r.descrizione)} – ${euroDaCent(r.importo - (x.sit.pagato.get(r.id) || 0))}</option>`).join('')}</select></label>
       ${anteprima ? `<div class="card avviso verde colonna"><b>Questo versamento copre</b><span>${esc(descrizioneCoperte(anteprima.coperte, R)) || 'nessuna rata'}</span>
@@ -532,20 +534,22 @@ export async function vistaIncassa(c, testa = '') {
     B.importo = Number.isNaN(v) ? NaN : v || 0;
     B.data = $main.querySelector('#i-data').value || oggi();
     B.scelta = $main.querySelector('#i-scelta').value;
+    B.dataBilancio = $main.querySelector('#i-databil')?.value || '';
     B.soggettoId = $main.querySelector('#i-sog')?.value || B.soggettoId;
   };
   $main.querySelector('#b-cambia').onclick = () => { stato.incassoConto = null; stato.bozzaIncasso = null; ridisegna(); };
-  $main.querySelectorAll('#i-imp, #i-data, #i-scelta, #i-sog').forEach((el) => (el.onchange = () => { leggi(); if (Number.isNaN(B.importo)) toast('Importo non valido', 'ko'); else ridisegna(); }));
+  $main.querySelectorAll('#i-imp, #i-data, #i-scelta, #i-sog, #i-databil').forEach((el) => (el.onchange = () => { leggi(); if (Number.isNaN(B.importo)) toast('Importo non valido', 'ko'); else ridisegna(); }));
   $main.querySelectorAll('[data-mezzo]').forEach((b) => (b.onclick = () => { leggi(); B.mezzo = b.dataset.mezzo; B.mezzoMancante = false; ridisegna(); }));
   $main.querySelector('#b-registra-inc').onclick = async () => {
     leggi();
     if (!(B.importo > 0)) { toast('Inserisci un importo maggiore di zero', 'ko'); return; }
     if (!B.mezzo) { B.mezzoMancante = true; toast('Scegli come hai ricevuto i soldi', 'ko'); ridisegna(); return; }
+    if (!(await avvisoEsercizioChiuso(c, B.dataBilancio || B.data, 'ordinaria'))) return;
     const metodo = MEZZI_INCASSO.find(([m]) => m === B.mezzo)[1];
     const numeroRicevuta = await prossimoNumeroRicevuta(c, B.data);
     const inc = await db.salva('incassi', {
       condominioId: c.id, unitaId: x.unita.id, intestatario: x.intestatario, soggettoId: B.soggettoId || null,
-      data: B.data, importo: B.importo, metodo, mezzo: B.mezzo, rataScelta: B.scelta || null, numeroRicevuta, note: '',
+      data: B.data, dataBilancio: B.dataBilancio || '', importo: B.importo, metodo, mezzo: B.mezzo, rataScelta: B.scelta || null, numeroRicevuta, note: '',
     });
     const sitDopo = situazione(x.rate, [...x.incassi, inc], oggi());
     stato.bozzaIncasso = null; stato.incassoConto = null;
