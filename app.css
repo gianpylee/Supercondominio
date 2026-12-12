@@ -267,3 +267,16 @@ h4 { margin: 16px 0 6px; font-size: .95rem; }
 }
 .tab.fin td.num { white-space: nowrap; }
 @media print { .titolo-sez { break-after: avoid; page-break-after: avoid; } }
+
+/* ---------- v0.5.0: prospetto, prima nota ---------- */
+.tab.matrice th, .tab.matrice td { white-space: nowrap; }
+.tab.matrice .fisso { position: sticky; left: 0; background: var(--bianco); z-index: 1; min-width: 150px; max-width: 190px; white-space: normal; box-shadow: 1px 0 0 var(--bordo); }
+.tab.matrice td.forte { font-weight: 700; }
+.tab.matrice td.subtot { background: var(--blu-chiaro); font-weight: 700; }
+.th-btn { background: none; border: 0; font: inherit; color: var(--blu); font-weight: 700; cursor: pointer; text-align: left; padding: 2px 0; display: flex; flex-direction: column; font-size: .8rem; max-width: 140px; white-space: normal; }
+.th-btn small { color: var(--tenue); font-weight: 500; font-size: .72rem; }
+.th-btn.spesa { color: var(--testo); text-decoration: underline dotted; }
+.tab.cat th { text-align: left; color: var(--blu); padding-top: 14px; }
+.tab.primanota td { white-space: nowrap; }
+.tab.primanota td:nth-child(3) { white-space: normal; min-width: 160px; }
+@media print { .tab.matrice .fisso { position: static; } .th-btn { color: #000; } }

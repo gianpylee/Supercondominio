@@ -417,7 +417,7 @@ export async function vistaSpesa(c, id) {
   $main.querySelectorAll('.miniatura').forEach((im) => (im.onclick = () => im.classList.toggle('grande')));
 }
 
-function tabellaRiparto(rip, tab, voce) {
+export function tabellaRiparto(rip, tab, voce) {
   const conInq = rip.righe.some((r) => r.quotaInq);
   const uguali = tab.criterio === 'uguali';
   return `<div class="card tabella-scorre"><table class="tab"><thead><tr><th>Unità</th><th>${uguali ? 'Parti' : 'Millesimi'}</th><th>Quota</th>
@@ -520,14 +520,19 @@ async function stornaPagamento(p) {
 
 // =============== CONTI: CASSA, CONTO, ANTICIPI ===============
 
-const TIPI_MOV = {
+export const TIPI_MOV = {
   saldoIniziale: 'Saldo iniziale', versamento: 'Versamento contanti in banca', prelievo: 'Prelievo dal conto in cassa', rimborso: 'Rimborso anticipi all\'amministratore',
+  entrata: 'Altra entrata', f24: 'Versamento F24 ritenute',
 };
+// Categorie delle entrate diverse dalle quote (interessi, rimborsi…).
+export const CATEGORIE_ENTRATA = ['Interessi attivi bancari', 'Rimborsi assicurativi', 'Altre entrate'];
 function daA(tipo, conto) {
   if (tipo === 'saldoIniziale') return { da: 'esterno', a: conto };
   if (tipo === 'versamento') return { da: 'cassa', a: 'conto' };
   if (tipo === 'prelievo') return { da: 'conto', a: 'cassa' };
   if (tipo === 'rimborso') return { da: conto, a: 'amministratore' };
+  if (tipo === 'entrata') return { da: 'esterno', a: conto };
+  if (tipo === 'f24') return { da: conto, a: 'erario' }; // uscita di cassa: non è una spesa da ripartire
   return {};
 }
 
@@ -536,7 +541,7 @@ export async function vistaConti(c, apri) {
   const saldi = saldiConti(d.movimenti, d.pagamenti, d.incassi);
   const sp = Object.fromEntries(d.spese.map((s) => [s.id, s]));
   const voci = [
-    ...d.movimenti.map((m) => ({ id: m.id, data: m.data, ts: m.creatoIl, testo: `${TIPI_MOV[m.tipo] || m.tipo}${m.descrizione ? ' – ' + m.descrizione : ''}`, m,
+    ...d.movimenti.map((m) => ({ id: m.id, data: m.data, ts: m.creatoIl, testo: `${TIPI_MOV[m.tipo] || m.tipo}${m.categoria ? ' – ' + m.categoria : ''}${m.descrizione ? ' – ' + m.descrizione : ''}`, m,
       eff: { cassa: (m.a === 'cassa' ? m.importo : 0) - (m.da === 'cassa' ? m.importo : 0), conto: (m.a === 'conto' ? m.importo : 0) - (m.da === 'conto' ? m.importo : 0), anticipi: m.a === 'amministratore' ? -m.importo : 0 } })),
     ...d.pagamenti.map((p) => ({ id: p.id, data: p.data, ts: p.creatoIl, testo: `Pagamento: ${sp[p.spesaId]?.descrizione || ''}${p.mezzo ? ' · ' + p.mezzo : ''}`, p,
       eff: { cassa: p.metodo === 'cassa' ? -p.importo : 0, conto: p.metodo === 'conto' ? -p.importo : 0, anticipi: p.metodo === 'anticipo' ? p.importo : 0 } })),
@@ -557,6 +562,7 @@ export async function vistaConti(c, apri) {
     <div class="azioni-griglia">
       <button class="btn" data-mov="versamento">Versa in banca</button><button class="btn" data-mov="prelievo">Preleva in cassa</button>
       <button class="btn" data-mov="rimborso">Rimborsa anticipi</button><button class="btn" data-mov="saldoIniziale">Saldo iniziale</button>
+      <button class="btn" data-mov="entrata">Altra entrata</button><button class="btn" data-mov="f24">Versamento F24</button>
     </div>
     <h3 class="titolo-sez">Movimenti – ${filtro === 'cassa' ? 'cassa' : filtro === 'conto' ? 'conto' : 'anticipi'} · tocca per le azioni</h3>
     <div class="lista">${mie.map((v) => {
@@ -639,12 +645,17 @@ function nuovoMovimento(c, tipo, saldi) {
   const schema = [
     ...(tipo === 'saldoIniziale' ? [{ k: 'conto', l: 'Di cosa', t: 'select', opzioni: [['cassa', 'Cassa contanti'], ['conto', 'Conto condominiale']], pred: 'conto' }] : []),
     ...(tipo === 'rimborso' ? [{ k: 'conto', l: 'Rimborsato da', t: 'select', opzioni: [['conto', 'Conto condominiale'], ['cassa', 'Cassa contanti']], pred: 'conto' }] : []),
+    ...(tipo === 'entrata' ? [
+      { k: 'categoria', l: 'Categoria', t: 'select', opzioni: CATEGORIE_ENTRATA, pred: CATEGORIE_ENTRATA[0] },
+      { k: 'conto', l: 'Entra in', t: 'select', opzioni: [['conto', 'Conto condominiale'], ['cassa', 'Cassa contanti']], pred: 'conto' }] : []),
+    ...(tipo === 'f24' ? [{ k: 'conto', l: 'Pagato da', t: 'select', opzioni: [['conto', 'Conto condominiale'], ['cassa', 'Cassa contanti']], pred: 'conto' }] : []),
     { k: 'data', l: 'Data', t: 'date', obbl: true, pred: oggi() },
     { k: 'importo', l: 'Importo (€)', t: 'euro', obbl: true, positivo: true, pred: tipo === 'rimborso' ? saldi.anticipi || null : tipo === 'versamento' ? saldi.cassa > 0 ? saldi.cassa : null : null },
-    { k: 'descrizione', l: 'Descrizione', t: 'text' },
+    { k: 'descrizione', l: tipo === 'f24' ? 'Descrizione (es. ritenute di marzo 2026)' : 'Descrizione', t: 'text' },
   ];
   apriModulo({
     titolo: TIPI_MOV[tipo], schema, record: {},
+    extraTesta: tipo === 'f24' ? '<p class="tenue">Il versamento F24 è un\'uscita di cassa, non una spesa: le ritenute sono già dentro le fatture dei fornitori, quindi non va ripartito.</p>' : '',
     controlli: (x) => {
       if (tipo === 'versamento' && x.importo > saldi.cassa) return { importo: `In cassa ci sono ${euroDaCent(saldi.cassa)}` };
       if (tipo === 'rimborso' && x.importo > saldi.anticipi) return { importo: `Gli anticipi da rimborsare sono ${euroDaCent(saldi.anticipi)}` };
