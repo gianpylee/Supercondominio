@@ -1,4 +1,4 @@
-# Super condominio – fasi 1, 2 e 3 (v0.4.0)
+# Super condominio – fasi 1, 2 e 3 (v0.4.1)
 
 Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
 In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
@@ -28,13 +28,14 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 - Ricevuta numerata come messaggio WhatsApp o email
 - Estratto conto per condòmino, elenco morosi, solleciti (1°, 2°, diffida) con storico
 
-## Bilancio consuntivo (v0.4.0)
+## Bilancio consuntivo (v0.4.1)
 - Altro → Bilancio: per esercizio e gestione (ordinaria/straordinaria)
 - Riepilogo finanziario, consuntivo per voce vs preventivo, stato di riparto, registro, nota sintetica, quadrature
 - Spese e incassi entrano nell'esercizio della loro data reale, oppure della "data di bilancio" se compilata
+- Rendiconto sintetico: entrate, uscite e saldi + scheda per condòmino (riparto per voce e saldi), stampabile e inviabile
 - Chiusura esercizio: conguaglio per unità = quota a consuntivo − rate emesse, riportato negli estratti conto
 
-## Scambio dati tra telefono e PC (v0.4.0)
+## Scambio dati tra telefono e PC (v0.4.1)
 - Backup → "Invia i dati": crea il file (Condividi su Gmail dal telefono, Salva e allega dal PC)
 - Backup → "Unisci dati da un altro dispositivo": aggiunge i nuovi, tiene la modifica più recente, propaga le eliminazioni
 - Ricevute numerate con la lettera del dispositivo (es. 5/2026-T e 5/2026-P)

@@ -247,3 +247,23 @@ h4 { margin: 16px 0 6px; font-size: .95rem; }
 
 .tab.fin td:first-child { white-space: normal; }
 .tab.fin td.num { width: 1%; }
+
+/* ---------- Rendiconto sintetico ---------- */
+.intestazione-rend { margin: 4px 4px 12px; }
+.intestazione-rend h2 { margin: 0; }
+.intestazione-rend p { color: var(--tenue); margin: 2px 0 8px; }
+.rend h3 { color: var(--blu); }
+.tab tr.tot.grande td { font-size: 1.05rem; }
+.tab td.rientro { padding-left: 22px; color: var(--tenue); }
+.saldo-pill { text-align: right; font-weight: 800; font-size: 1.1rem; display: flex; flex-direction: column; align-items: flex-end; }
+.saldo-pill small { font-size: .72rem; font-weight: 600; }
+.saldo-pill.debito { color: var(--rosso); }
+.saldo-pill.credito { color: var(--verde); }
+.scheda-cond .tab { margin-top: 6px; }
+@media print {
+  .rend { break-inside: avoid; page-break-inside: avoid; border-bottom: 1px solid #ccc !important; margin-bottom: 8px; }
+  .scheda-cond { width: 48%; display: inline-block; vertical-align: top; margin-right: 2%; }
+  .intestazione-rend h2 { font-size: 16pt; }
+}
+.tab.fin td.num { white-space: nowrap; }
+@media print { .titolo-sez { break-after: avoid; page-break-after: avoid; } }

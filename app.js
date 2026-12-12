@@ -9,14 +9,14 @@ import {
   avvisiSaldi,
 } from './viste-contabili.js';
 import { vistaPiani, vistaPiano, vistaCondomini, vistaEstratto, vistaMorosi, riepilogoQuote } from './viste-quote.js';
-import { vistaBilancio } from './viste-bilancio.js';
+import { vistaBilancio, vistaRendiconto } from './viste-bilancio.js';
 import { euroDaCent } from './util.js';
 import {
   stato, $main, $titolo, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, attiva, ordinaUnita, controlloQuote,
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.4.0';
+export const VERSIONE_APP = '0.4.1';
 
 // =============== Router ===============
 
@@ -45,6 +45,7 @@ const rotte = [
   [/^#\/estratto\/([\w-]+)\/(\w+)$/, conCondominio(vistaEstratto), 'altro'],
   [/^#\/morosi$/, conCondominio(vistaMorosi), 'altro'],
   [/^#\/bilancio$/, conCondominio(vistaBilancio), 'altro'],
+  [/^#\/rendiconto$/, conCondominio(vistaRendiconto), 'altro'],
 ];
 
 // Le schermate contabili richiedono un condominio selezionato.
@@ -79,7 +80,7 @@ async function disegna() {
   // Nome della pagina in alto, sopra il nome del condominio.
   const NOMI_PAGINE = { home: 'Home', spese: 'Spese', registra: stato.modoRegistra === 'incasso' ? 'Incassa una quota' : 'Registra', conti: 'Conti', altro: 'Altro' };
   const pagina = { '#/registro': 'Registro modifiche', '#/backup': 'Backup e impostazioni', '#/tabelle': 'Tabelle millesimali', '#/voci': 'Voci di bilancio',
-    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti', '#/bilancio': 'Bilancio' }[h]
+    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti', '#/bilancio': 'Bilancio', '#/rendiconto': 'Rendiconto sintetico' }[h]
     || (h.startsWith('#/anagrafiche') || h.startsWith('#/unita') || h.startsWith('#/soggetto') ? 'Anagrafiche'
       : h.startsWith('#/spesa/') ? 'Spesa' : h.startsWith('#/estratto') ? 'Estratto conto' : h.startsWith('#/piano/') ? 'Piano rate' : NOMI_PAGINE[r[2]]);
   document.getElementById('titolo-pagina').textContent = pagina;

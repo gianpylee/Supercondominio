@@ -57,7 +57,7 @@ function numeroWhatsApp(tel) {
   else if (n.length >= 9 && n.length <= 10) n = '39' + n;
   return n.length >= 8 ? n : '';
 }
-function bottoniInvio(persone, oggetto, testo, dataAttr = '') {
+export function bottoniInvio(persone, oggetto, testo, dataAttr = '') {
   const btn = [];
   for (const p of persone) {
     const wa = numeroWhatsApp(p.telefono);
@@ -72,12 +72,12 @@ function bottoniInvio(persone, oggetto, testo, dataAttr = '') {
     <button class="btn piccolo" data-copia="${esc(testo)}">Copia testo</button></div>
     ${senzaConsenso.length ? `<p class="tenue">Senza consenso alle comunicazioni digitali: ${senzaConsenso.map((p) => esc(nomeSoggetto(p))).join(', ')}</p>` : ''}`;
 }
-function collegaCopia(root = $main) {
+export function collegaCopia(root = $main) {
   root.querySelectorAll('[data-copia]').forEach((b) => (b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copia); toast('Testo copiato'); } catch { toast('Copia non riuscita', 'ko'); }
   }));
 }
-async function firma() { return (await db.leggiImpostazione('utente', 'Amministratore')) || 'Amministratore'; }
+export async function firma() { return (await db.leggiImpostazione('utente', 'Amministratore')) || 'Amministratore'; }
 
 function descrizioneCoperte(coperte, R) {
   return coperte.map((x) => {
