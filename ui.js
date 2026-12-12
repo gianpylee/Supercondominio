@@ -46,7 +46,7 @@ export function conferma({ titolo, testo, ok = 'Conferma', pericolo = false, htm
 }
 
 // Modulo a tutto schermo per creare/modificare un record.
-export function apriModulo({ titolo, schema, record = {}, controlli, onSalva, onElimina, extraTesta = '' }) {
+export function apriModulo({ titolo, schema, record = {}, controlli, onSalva, onElimina, extraTesta = '', alCambio }) {
   const s = document.createElement('div');
   s.className = 'foglio';
   s.innerHTML = `<header class="testa-foglio">
@@ -57,7 +57,7 @@ export function apriModulo({ titolo, schema, record = {}, controlli, onSalva, on
       <div class="spazio"></div></form>`;
   const form = s.querySelector('form');
   aggiornaVisibilita(schema, form);
-  form.addEventListener('change', () => aggiornaVisibilita(schema, form));
+  form.addEventListener('change', (e) => { aggiornaVisibilita(schema, form); if (alCambio) alCambio(form, e); });
   form.addEventListener('submit', (e) => { e.preventDefault(); salva(); });
   const chiudi = () => { s.remove(); document.body.classList.remove('bloccato'); };
   async function salva() {

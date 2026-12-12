@@ -62,7 +62,7 @@ export async function vistaTabelle(c) {
 }
 
 // Nomi dei titolari attivi di ogni unità, per riconoscerle meglio (es. "Rossi Mario · Ricci Marco (inquilino)").
-async function nomiTitolari(d) {
+export async function nomiTitolari(d) {
   const soggetti = Object.fromEntries((await db.tutti('soggetti')).map((s) => [s.id, s]));
   const o = oggi();
   const out = {};
@@ -207,6 +207,24 @@ function modificaVoce(c, d, v) {
 
 // =============== SPESE ===============
 
+// Tabella proposta per una spesa: quella della voce; se la voce non ne ha, la tabella generale (o l'unica registrata).
+export function tabellaPredefinita(d, voceId) {
+  const daVoce = d.V[voceId]?.tabellaId;
+  if (daVoce && d.T[daVoce]) return daVoce;
+  return (d.tabelle.find((t) => /propriet|general/i.test(t.nome)) || d.tabelle[0])?.id || '';
+}
+// Quando cambia la voce, aggiorna la tabella proposta (se non l'hai scelta tu a mano).
+function collegaTabellaAVoce(d) {
+  let toccata = false;
+  return (form, e) => {
+    if (e.target.name === 'tabellaId') toccata = true;
+    if (e.target.name === 'voceId' && !toccata) {
+      const sel = form.querySelector('[name="tabellaId"]');
+      if (sel) sel.value = tabellaPredefinita(d, e.target.value);
+    }
+  };
+}
+
 function schemaSpesa(d, s = {}) {
   const forn = [...d.fornitori].sort((a, b) => a.ragioneSociale.localeCompare(b.ragioneSociale));
   const voci = d.voci.filter((v) => v.attiva !== false || v.id === s.voceId).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -215,7 +233,8 @@ function schemaSpesa(d, s = {}) {
     { k: 'fornitoreId', l: 'Fornitore', t: 'select', vuota: true, opzioni: forn.map((f) => [f.id, f.ragioneSociale]) },
     { k: 'descrizione', l: 'Descrizione', t: 'text', obbl: true, aiuto: 'Es. Bolletta luce nov. 2026' },
     { k: 'voceId', l: 'Voce di bilancio', t: 'select', vuota: true, obbl: true, opzioni: voci.map((v) => [v.id, `${v.nome}${v.tipo === 'straordinaria' ? ' (straord.)' : ''}`]) },
-    { k: 'tabellaId', l: 'Tabella di riparto', t: 'select', opzioni: [['', 'Quella della voce'], ...d.tabelle.map((t) => [t.id, t.nome])] },
+    { k: 'tabellaId', l: 'Tabella di riparto', t: 'select', opzioni: d.tabelle.map((t) => [t.id, t.nome]), pred: tabellaPredefinita(d, s.voceId),
+      aiuto: 'Proposta quella della voce di bilancio (o la tabella generale): puoi cambiarla per questa spesa.' },
     { sezione: 'Importi' },
     { k: 'imponibile', l: 'Imponibile (€)', t: 'euro', aiuto: 'Obbligatorio se il fornitore è soggetto a ritenuta: la ritenuta si calcola su questo importo.' },
     { k: 'iva', l: 'IVA (€)', t: 'euro' },
@@ -251,14 +270,45 @@ function completaSpesa(x, d) {
 export async function modificaSpesa(c, d, s = {}, dopo) {
   if (!d.voci.length) { toast('Prima crea le voci di bilancio (Altro → Voci)', 'ko'); return; }
   const pagato = s.id ? d.statoDi(s).pagato : 0;
+  // Per una spesa nuova si sceglie subito se è da pagare o già pagata (con i dati del pagamento).
+  let schema = schemaSpesa(d, s);
+  if (!s.id) {
+    const i = schema.findIndex((x) => x.sezione === 'Pagamento');
+    const gp = (v) => v.statoPag === 'pagata';
+    schema = [
+      ...schema.slice(0, i + 1),
+      { k: 'statoPag', l: 'Stato', t: 'select', opzioni: [['da pagare', 'Da pagare'], ['pagata', 'Già pagata']], pred: 'da pagare' },
+      { k: 'pag_data', l: 'Data del pagamento', t: 'date', obbl: true, pred: oggi(), se: gp },
+      { k: 'pag_metodo', l: 'Con quali soldi', t: 'select', opzioni: METODI, pred: 'conto', se: gp },
+      { k: 'pag_mezzo', l: 'Come', t: 'select', opzioni: MEZZI, pred: MEZZI[1], se: gp },
+      ...schema.slice(i + 1).map((x) => (x.k === 'scadenza' ? { ...x, se: (v) => !gp(v) } : x)),
+    ];
+  }
   apriModulo({
-    titolo: s.id ? 'Modifica spesa' : 'Nuova spesa', schema: schemaSpesa(d, s), record: s,
-    controlli: (x) => {
+    titolo: s.id ? 'Modifica spesa' : 'Nuova spesa', schema, record: { ...s, tabellaId: s.tabellaId || tabellaPredefinita(d, s.voceId) },
+    alCambio: collegaTabellaAVoce(d),
+    controlli: async (x) => {
       const e = completaSpesa(x, d);
       if (s.id && !e.totale && nettoDaPagare(x) < pagato) e.totale = `Già pagati ${euroDaCent(pagato)}: il netto non può essere inferiore`;
+      if (!Object.keys(e).length && x.statoPag === 'pagata' && x.pag_metodo === 'cassa') return avvisoCassa(d, nettoDaPagare(x), 'pag_metodo');
       return e;
     },
-    onSalva: async (x) => { completaSpesa(x, d); x.condominioId = c.id; const r = await db.salva('spese', x); if (dopo) setTimeout(() => dopo(r), 50); else if (!s.id) location.hash = `#/spesa/${r.id}`; },
+    onSalva: async (x) => {
+      const pag = {};
+      for (const k of Object.keys(x)) if (k.startsWith('pag_')) { pag[k.slice(4)] = x[k]; delete x[k]; }
+      const giaPagata = x.statoPag === 'pagata';
+      delete x.statoPag;
+      completaSpesa(x, d); x.condominioId = c.id;
+      let r;
+      if (giaPagata) {
+        const id = uid();
+        [r] = await db.salvaInsieme([
+          { archivio: 'spese', record: { ...x, id } },
+          { archivio: 'pagamenti', record: { ...pag, importo: nettoDaPagare(x), condominioId: c.id, spesaId: id, note: '' } },
+        ]);
+      } else r = await db.salva('spese', x);
+      if (dopo) setTimeout(() => dopo(r), 50); else if (!s.id) location.hash = `#/spesa/${r.id}`;
+    },
   });
 }
 
@@ -761,11 +811,12 @@ async function leggiTestoFoto() {
 function nuovaSpesaRapida(c, d, base, giaPagata, fotoDataUrl, dopo) {
   if (!d.voci.length) { toast('Prima crea le voci di bilancio (Altro → Voci)', 'ko'); return; }
   const schema = [
-    ...schemaSpesa(d, base).filter((x) => !['numeroDocumento', 'note', 'tabellaId'].includes(x.k) && x.sezione !== 'Pagamento'),
+    ...schemaSpesa(d, base).filter((x) => !['numeroDocumento', 'note'].includes(x.k) && x.sezione !== 'Pagamento'),
     ...(giaPagata ? [{ sezione: 'Pagamento' }, ...schemaPagamento(0).filter((x) => x.k !== 'importo').map((x) => ({ ...x, k: 'pag_' + x.k }))] : []),
   ];
   apriModulo({
-    titolo: giaPagata ? 'Spesa già pagata' : 'Spesa da pagare', schema, record: base,
+    titolo: giaPagata ? 'Spesa già pagata' : 'Spesa da pagare', schema, record: { ...base, tabellaId: base.tabellaId || tabellaPredefinita(d, base.voceId) },
+    alCambio: collegaTabellaAVoce(d),
     controlli: async (x) => {
       const e = completaSpesa(x, d);
       if (!Object.keys(e).length && giaPagata && x.pag_metodo === 'cassa') return avvisoCassa(d, nettoDaPagare(x), 'pag_metodo');

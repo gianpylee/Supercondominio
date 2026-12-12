@@ -5,7 +5,7 @@ import { esc, dataIT, oggi, euroDaCent, centDaTesto, percIT, uid, giorniTra, for
 import {
   ripartisci, pesiTabella, dividiInRate, generaScadenze, quoteDaPreventivo, allocaIncassi, situazione,
 } from './contabilita.js';
-import { caricaContabilita, MEZZI_INCASSO, schedaMovimento } from './viste-contabili.js';
+import { caricaContabilita, MEZZI_INCASSO, schedaMovimento, nomiTitolari } from './viste-contabili.js';
 import {
   stato, $main, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, ridisegna, campoRicerca, collegaRicerca,
 } from './ui.js';
@@ -215,7 +215,9 @@ export async function vistaPiano(c, id) {
   }
 
   const calc = costruisciRate(pv, q, B);
-  const righeUnita = q.unita.map((u) => `<tr><td>${esc(nomeUnita(u))}</td>${['proprietario', 'inquilino'].map((int) => {
+  const nomi = await nomiTitolari(q);
+  const chi = (u) => (nomi[u.id] || ['nessun titolare']).join(' · ');
+  const righeUnita = q.unita.map((u) => `<tr><td>${esc(nomeUnita(u))}<br><small class="tenue">${esc(chi(u))}</small></td>${['proprietario', 'inquilino'].map((int) => {
     const arr = calc.quoteAnnue.get(`${u.id}|${int}`);
     return int === 'inquilino' && ![...calc.quoteAnnue.keys()].some((k) => k.endsWith('|inquilino')) ? ''
       : `<td class="num">${arr ? euroDaCent(arr.reduce((s, v) => s + v, 0)) : '—'}</td>`;
@@ -230,13 +232,13 @@ export async function vistaPiano(c, id) {
         <div class="due"><label>Totale annuo (€)<input id="d-tot" inputmode="decimal"></label>
         <label>Tabella<select id="d-tab">${q.tabelle.map((t) => `<option value="${t.id}">${esc(t.nome)}</option>`).join('')}</select></label></div>
         <button class="btn pieno" id="b-distribuisci">Distribuisci</button></details>
-      <div class="griglia-mill">${q.unita.map((u) => `<label class="riga-mill"><span>${esc(nomeUnita(u))}<small>${esc(u.descrizione || '')}</small></span>
+      <div class="griglia-mill">${q.unita.map((u) => `<label class="riga-mill"><span>${esc(nomeUnita(u))}<small>${esc(chi(u))}</small>${u.descrizione ? `<small>${esc(u.descrizione)}</small>` : ''}</span>
         <input class="mill imp-quota" data-u="${u.id}" inputmode="decimal" placeholder="0,00" value="${centInput(B.quote[u.id])}"></label>`).join('')}</div></div>`;
   } else if (p.metodo === 'importi') {
     editor = `<div class="card"><h3>Importo di ogni rata</h3>
       <p class="tenue">Scrivi l'importo della prima rata e usa ⇉ per copiarlo su tutte le rate dell'unità.</p>
       <div class="tabella-scorre"><table class="tab griglia-rate"><thead><tr><th>Unità</th><th></th>${B.scadenze.map((s, i) => `<th>${i + 1}<br><small>${meseAnno(s)}</small></th>`).join('')}</tr></thead><tbody>
-      ${q.unita.map((u) => `<tr><td>${esc(nomeUnita(u))}</td><td><button class="btn piccolo" data-copia-riga="${u.id}" title="Copia la prima rata su tutte">⇉</button></td>
+      ${q.unita.map((u) => `<tr><td>${esc(nomeUnita(u))}<br><small class="tenue">${esc(chi(u))}</small></td><td><button class="btn piccolo" data-copia-riga="${u.id}" title="Copia la prima rata su tutte">⇉</button></td>
         ${B.scadenze.map((_, i) => `<td><input class="cella" data-u="${u.id}" data-i="${i}" inputmode="decimal" value="${centInput((B.importi[u.id] || [])[i])}"></td>`).join('')}</tr>`).join('')}
       </tbody></table></div></div>`;
   } else {

@@ -210,3 +210,14 @@ tr.spenta { opacity: .5; }
 .dialogo .dati { margin-bottom: 10px; }
 
 .azione.unione { background: var(--giallo-chiaro); color: var(--giallo); }
+
+/* ---------- v0.3.7: pagina attiva evidenziata ---------- */
+nav.basso a.attivo { color: var(--blu); background: var(--blu-chiaro); font-weight: 800; }
+nav.basso a.attivo::before { content: ''; position: absolute; top: 0; left: 18%; right: 18%; height: 4px; border-radius: 0 0 4px 4px; background: var(--blu); }
+nav.basso a.centrale.attivo { background: none; }
+nav.basso a.centrale.attivo::before { display: none; }
+nav.basso a.centrale.attivo .ico { box-shadow: 0 0 0 4px var(--blu-chiaro), 0 3px 8px rgba(0,0,0,.25); }
+.marchio { font-size: .85rem; opacity: 1; color: #cfe0f1; }
+
+.tab td small.tenue { white-space: normal; font-size: .78rem; }
+.griglia-rate td:first-child { min-width: 150px; white-space: normal; }

@@ -15,7 +15,7 @@ import {
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.3.4';
+export const VERSIONE_APP = '0.3.8';
 
 // =============== Router ===============
 
@@ -73,6 +73,13 @@ async function disegna() {
   const r = rotte.find(([re]) => re.test(h)) || rotte[0];
   const m = h.match(r[0]) || [];
   document.querySelectorAll('nav.basso a').forEach((a) => a.classList.toggle('attivo', a.dataset.tab === r[2]));
+  // Nome della pagina in alto, sopra il nome del condominio.
+  const NOMI_PAGINE = { home: 'Home', spese: 'Spese', registra: stato.modoRegistra === 'incasso' ? 'Incassa una quota' : 'Registra', conti: 'Conti', altro: 'Altro' };
+  const pagina = { '#/registro': 'Registro modifiche', '#/backup': 'Backup e impostazioni', '#/tabelle': 'Tabelle millesimali', '#/voci': 'Voci di bilancio',
+    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti' }[h]
+    || (h.startsWith('#/anagrafiche') || h.startsWith('#/unita') || h.startsWith('#/soggetto') ? 'Anagrafiche'
+      : h.startsWith('#/spesa/') ? 'Spesa' : h.startsWith('#/estratto') ? 'Estratto conto' : h.startsWith('#/piano/') ? 'Piano rate' : NOMI_PAGINE[r[2]]);
+  document.getElementById('titolo-pagina').textContent = pagina;
   const c = await condominioCorrente();
   $titolo.textContent = c ? c.denominazione : 'Super condominio';
   const sb = await statoBackup();
