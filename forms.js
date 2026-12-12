@@ -32,6 +32,9 @@ export const SCHEMI = {
       opzioni: ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'].map((m, i) => [i + 1, m]) },
     { k: 'giornoScadenzaRate', l: 'Giorno di scadenza delle rate', t: 'int', pred: 10, aiuto: 'Proposto quando crei un piano rate (rate mensili di base).' },
     { k: 'sogliaCassa', l: 'Avvisami se in cassa ci sono più di (€)', t: 'euro', pred: 50000, aiuto: 'Metti 0 per non ricevere l\'avviso.' },
+    { sezione: 'Registri (art. 1129 c. 2)' },
+    { k: 'luogoRegistri', l: 'Dove sono custoditi i registri', t: 'text', aiuto: 'Es. Studio, Via Verdi 5, Milano' },
+    { k: 'orariConsultazione', l: 'Giorni e orari di consultazione', t: 'text', aiuto: 'Es. martedì e giovedì 15–18 su appuntamento' },
     { sezione: 'Mandato' },
     { k: 'dataNomina', l: 'Data di nomina', t: 'date' },
     { k: 'scadenzaMandato', l: 'Scadenza mandato', t: 'date' },
@@ -128,7 +131,7 @@ export function disegnaCampi(schema, record) {
     } else if (c.t === 'check') {
       return `<label class="campo check" data-campo="${esc(c.k)}"><input type="checkbox" ${attr} ${v ? 'checked' : ''}> <span>${lab}</span></label>`;
     } else {
-      const type = { date: 'date', email: 'email', tel: 'tel' }[c.t] || 'text';
+      const type = { date: 'date', email: 'email', tel: 'tel', datetime: 'datetime-local' }[c.t] || 'text';
       const im = c.inputmode || ({ int: 'numeric', perc: 'decimal', euro: 'decimal', piva: 'numeric' }[c.t] || '');
       const extra = `${im ? `inputmode="${im}"` : ''} ${c.max ? `maxlength="${c.max}"` : ''} ${['cf', 'iban'].includes(c.t) || c.maiuscolo ? 'autocapitalize="characters"' : ''}`;
       input = `<input type="${type}" ${attr} value="${esc(valoreVisibile(c, v))}" ${extra} autocomplete="off">`;

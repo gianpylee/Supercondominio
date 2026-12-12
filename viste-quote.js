@@ -135,6 +135,7 @@ function nuovoPiano(c, q) {
       { k: 'al', l: 'Esercizio al', t: 'date', obbl: true, pred: al },
       { k: 'nRate', l: 'Numero di rate', t: 'int', obbl: true, pred: 12, aiuto: '12 = mensili, 4 = trimestrali, 2 = semestrali' },
       { k: 'giorno', l: 'Giorno di scadenza nel mese', t: 'int', obbl: true, pred: Number(c.giornoScadenzaRate) || 10 },
+      { k: 'fondoId', l: 'Alimenta il fondo speciale', t: 'select', vuota: true, opzioni: (q.fondi || []).map((f) => [f.id, f.nome]), se: (v) => v.gestione === 'straordinaria' && (q.fondi || []).length > 0 },
       { k: 'metodo', l: 'Come inserisci le quote', t: 'select', pred: 'quota', opzioni: [
         ['quota', 'A · Quota annua per unità (piano in vigore)'], ['importi', 'B · Importo di ogni rata per unità (piano in vigore)'], ['preventivo', 'C · Calcolo da preventivo per voce']] },
     ],

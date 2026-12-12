@@ -293,3 +293,23 @@ details.sez > summary h3 { flex: 1; }
   body.stampa-sezione main > .card:not(.sez), body.stampa-sezione details.sez:not(.da-stampare), body.stampa-sezione .filtri { display: none !important; }
   .esporta { display: none !important; }
 }
+
+/* ---------- v0.6.0: assemblee, documenti, archivio, blocco ---------- */
+.riga-voto { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--bordo); }
+.riga-voto > span:first-child { flex: 1; min-width: 0; }
+.riga-voto .chips { display: flex; gap: 4px; flex-wrap: nowrap; }
+.testo-verbale { white-space: pre-wrap; font: .9rem/1.45 system-ui, sans-serif; background: var(--sfondo); border-radius: 10px; padding: 10px; }
+.solo-stampa-testo { display: none; }
+.blocco { position: fixed; inset: 0; z-index: 45; background: var(--blu); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.blocco-box { background: var(--bianco); border-radius: 18px; padding: 24px; width: 100%; max-width: 340px; text-align: center; }
+.blocco-logo { font-size: 2.4rem; }
+.blocco-box input { width: 100%; font-size: 1.6rem; text-align: center; letter-spacing: .4em; padding: 10px; border: 1px solid var(--bordo); border-radius: 12px; margin: 8px 0; }
+@media print {
+  .blocco { display: none !important; }
+  body.stampa-testo > *:not(.solo-stampa-testo) { display: none !important; }
+  body.stampa-testo .solo-stampa-testo { display: block; }
+  .solo-stampa-testo pre { white-space: pre-wrap; font: 11pt/1.5 Georgia, 'Times New Roman', serif; margin: 0; }
+  body.cartello .solo-stampa-testo pre { font: 20pt/1.6 Arial, sans-serif; text-align: center; padding-top: 30mm; }
+  .testo-verbale { background: none; padding: 0; font: 11pt/1.5 Georgia, serif; }
+  @page { size: A4; margin: 18mm 16mm; }
+}

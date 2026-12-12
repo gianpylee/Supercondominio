@@ -10,13 +10,17 @@ import {
 } from './viste-contabili.js';
 import { vistaPiani, vistaPiano, vistaCondomini, vistaEstratto, vistaMorosi, riepilogoQuote } from './viste-quote.js';
 import { vistaBilancio, vistaRendiconto } from './viste-bilancio.js';
+import { vistaAssemblee, vistaAssemblea, vistaRegistroVerbali } from './viste-assemblee.js';
+import { vistaAmministratore, vistaDocumentiAmm, vistaFondi } from './viste-documenti.js';
+import { vistaArchivio, vistaConsegne, chiediPassword } from './viste-archivio.js';
+import { cifra, decifra, impronta, nuovoSale } from './sicurezza.js';
 import { euroDaCent } from './util.js';
 import {
   stato, $main, $titolo, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, attiva, ordinaUnita, controlloQuote,
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.5.1';
+export const VERSIONE_APP = '0.6.0';
 
 // =============== Router ===============
 
@@ -46,6 +50,15 @@ const rotte = [
   [/^#\/morosi$/, conCondominio(vistaMorosi), 'altro'],
   [/^#\/bilancio$/, conCondominio(vistaBilancio), 'altro'],
   [/^#\/rendiconto$/, conCondominio(vistaRendiconto), 'altro'],
+  // assemblee, documenti, archivio
+  [/^#\/assemblee$/, conCondominio(vistaAssemblee), 'altro'],
+  [/^#\/assemblea\/([\w-]+)$/, conCondominio(vistaAssemblea), 'altro'],
+  [/^#\/registro-verbali$/, conCondominio(vistaRegistroVerbali), 'altro'],
+  [/^#\/amministratore$/, vistaAmministratore, 'altro'],
+  [/^#\/documenti$/, conCondominio(vistaDocumentiAmm), 'altro'],
+  [/^#\/fondi$/, conCondominio(vistaFondi), 'altro'],
+  [/^#\/archivio$/, conCondominio(vistaArchivio), 'altro'],
+  [/^#\/consegne$/, conCondominio(vistaConsegne), 'altro'],
 ];
 
 // Le schermate contabili richiedono un condominio selezionato.
@@ -62,6 +75,13 @@ async function vistaAltro() {
     ['#/condomini', '👥', 'Condòmini ed estratti conto', 'Saldo, rate, versamenti, promemoria'],
     ['#/morosi', '⚠', 'Morosi e solleciti', 'Chi è in ritardo e da quanto'],
     ['#/piani', '📅', 'Piani rate e preventivo', 'Quote in vigore o calcolate dal preventivo'],
+    ['#/assemblee', '🗳', 'Assemblee', 'Convocazione, presenze, quorum, voti, verbale'],
+    ['#/registro-verbali', '📖', 'Registro dei verbali', 'Verbali trascritti e numerati'],
+    ['#/fondi', '🏗', 'Fondi speciali', 'Fondo lavori straordinari (art. 1135)'],
+    ['#/documenti', '✉', 'Documenti dell\'amministratore', 'Comunicazione dati, cartello, preventivo compenso'],
+    ['#/archivio', '🗄', 'Archivio documenti', 'Contratti, polizze, certificazioni, conservazione 10 anni'],
+    ['#/consegne', '🔑', 'Passaggio di consegne', 'Verbale di consegna e pacchetto dati'],
+    ['#/amministratore', '👤', 'Scheda amministratore', 'Dati, polizza RC, formazione'],
     ['#/tabelle', '▦', 'Tabelle millesimali', 'Millesimi e parti uguali'],
     ['#/voci', '≡', 'Voci di bilancio', 'Con tabella di riparto e quota inquilino'],
     ['#/riparto', '÷', 'Riparto spese', 'Quanto spetta a ogni unità nel periodo'],
@@ -80,9 +100,11 @@ async function disegna() {
   // Nome della pagina in alto, sopra il nome del condominio.
   const NOMI_PAGINE = { home: 'Home', spese: 'Spese', registra: stato.modoRegistra === 'incasso' ? 'Incassa una quota' : 'Registra', conti: 'Conti', altro: 'Altro' };
   const pagina = { '#/registro': 'Registro modifiche', '#/backup': 'Backup e impostazioni', '#/tabelle': 'Tabelle millesimali', '#/voci': 'Voci di bilancio',
-    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti', '#/bilancio': 'Bilancio', '#/rendiconto': 'Rendiconto sintetico' }[h]
+    '#/riparto': 'Riparto spese', '#/piani': 'Piani rate', '#/condomini': 'Condòmini', '#/morosi': 'Morosi e solleciti', '#/bilancio': 'Bilancio', '#/rendiconto': 'Rendiconto sintetico',
+    '#/assemblee': 'Assemblee', '#/registro-verbali': 'Registro dei verbali', '#/amministratore': 'Scheda amministratore', '#/documenti': 'Documenti amministratore',
+    '#/fondi': 'Fondi speciali', '#/archivio': 'Archivio documenti', '#/consegne': 'Passaggio di consegne' }[h]
     || (h.startsWith('#/anagrafiche') || h.startsWith('#/unita') || h.startsWith('#/soggetto') ? 'Anagrafiche'
-      : h.startsWith('#/spesa/') ? 'Spesa' : h.startsWith('#/estratto') ? 'Estratto conto' : h.startsWith('#/piano/') ? 'Piano rate' : NOMI_PAGINE[r[2]]);
+      : h.startsWith('#/spesa/') ? 'Spesa' : h.startsWith('#/estratto') ? 'Estratto conto' : h.startsWith('#/piano/') ? 'Piano rate' : h.startsWith('#/assemblea/') ? 'Assemblea' : NOMI_PAGINE[r[2]]);
   document.getElementById('titolo-pagina').textContent = pagina;
   const c = await condominioCorrente();
   $titolo.textContent = c ? c.denominazione : 'Super condominio';
@@ -494,6 +516,9 @@ async function vistaRegistro() {
     if (r.archivio === 'rate') return `${x.descrizione || ''} · ${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
     if (r.archivio === 'incassi') return `${x.numeroRicevuta ? 'Ric. ' + x.numeroRicevuta + ' · ' : ''}${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
     if (r.archivio === 'solleciti') return `${x.livello} · ${nomeUnita(un[x.unitaId])}`;
+    if (r.archivio === 'assemblee') return `Assemblea ${x.tipo || ''}${x.numeroVerbale ? ' · verbale n. ' + x.numeroVerbale : ''}${x.stato ? ' · ' + x.stato : ''}`;
+    if (r.archivio === 'fondi') return `Fondo ${x.nome} · ${euroDaCent(x.importo || 0)}`;
+    if (r.archivio === 'documenti') return `Documento: ${x.titolo || r.nota || ''}`;
     return '';
   };
   const limite = stato.limiteRegistro || 100;
@@ -544,7 +569,13 @@ function preparaFile(obj) {
 
 async function esportaBackup(modo) {
   const obj = await db.esportaTutto();
-  const { file } = preparaFile(obj);
+  let daScrivere = obj;
+  if (await db.leggiImpostazione('backupCifrato', false)) {
+    const pw = await chiediPassword(true);
+    if (!pw) { toast('Backup annullato', 'ko'); return; }
+    daScrivere = await cifra(obj, pw);
+  }
+  const { file } = preparaFile(daScrivere);
   if (modo === 'condividi') {
     try { await navigator.share({ files: [file], title: 'Dati Super condominio', text: 'Dati di Super condominio: sull\'altro dispositivo apri Backup → Unisci dati e scegli questo file.' }); }
     catch (err) { if (err.name === 'AbortError') { toast('Condivisione annullata: backup non registrato', 'ko'); return; } throw err; }
@@ -563,10 +594,10 @@ async function esportaBackup(modo) {
 
 async function vistaBackup() {
   const lettera = await db.letteraDispositivo();
-  const [sb, utente, protetta, prova, ultimaUnione] = await Promise.all([
+  const [sb, utente, protetta, prova, ultimaUnione, cifrato, pin] = await Promise.all([
     statoBackup(), db.leggiImpostazione('utente', 'Amministratore'),
     navigator.storage?.persisted ? navigator.storage.persisted() : Promise.resolve(false),
-    db.esportaTutto(), db.leggiImpostazione('ultimaUnione', null),
+    db.esportaTutto(), db.leggiImpostazione('ultimaUnione', null), db.leggiImpostazione('backupCifrato', false), db.leggiImpostazione('pin', null),
   ]);
   const condivisibile = !!navigator.share && preparaFile(prova).condivisibile;
   const conta = Object.fromEntries(Object.entries(prova.dati).map(([k, v]) => [k, v.length]));
@@ -604,6 +635,13 @@ async function vistaBackup() {
       <p class="tenue">Telefono e PC devono avere lettere diverse (di solito T e P).</p>
       <p class="tenue">Memoria protetta dal sistema: <b>${protetta ? 'sì' : 'no'}</b>${protetta ? '' : ' — installa l\'app per aumentare la protezione.'}</p>
       <p class="tenue">Versione app ${VERSIONE_APP} · dati versione ${db.VERSIONE_SCHEMA}</p>
+    </div>
+    <div class="card">
+      <h3>Sicurezza (facoltativa)</h3>
+      <label class="campo check"><input type="checkbox" id="i-cifra" ${cifrato ? 'checked' : ''}> <span>Proteggi i file di backup con una password</span></label>
+      <p class="tenue">Il file inviato via email non è leggibile senza password (cifratura AES-256). Se la perdi, il file non si può più aprire.</p>
+      <label class="campo check"><input type="checkbox" id="i-pin" ${pin ? 'checked' : ''}> <span>Blocca l'app con un PIN</span></label>
+      <p class="tenue">Il PIN si chiede all'apertura e dopo 5 minuti in sottofondo. Protegge da sguardi indiscreti ma i dati sul dispositivo non sono cifrati: usa anche il blocco schermo del telefono. Se dimentichi il PIN puoi solo reinstallare e ripristinare un backup.</p>
     </div>`;
   document.getElementById('b-cond')?.addEventListener('click', () => esportaBackup('condividi').catch((e) => toast(e.message, 'ko')));
   document.getElementById('b-scarica').onclick = () => esportaBackup('scarica').catch((e) => toast(e.message, 'ko'));
@@ -615,6 +653,27 @@ async function vistaBackup() {
     if (!/^[A-Z]$/.test(v)) { toast('Usa una sola lettera, es. T o P', 'ko'); il.value = lettera; return; }
     await db.scriviImpostazione('dispositivo', v); toast('Lettera salvata'); disegna();
   };
+  document.getElementById('i-cifra').onchange = async (e) => {
+    await db.scriviImpostazione('backupCifrato', e.target.checked);
+    toast(e.target.checked ? 'I prossimi backup chiederanno una password' : 'Backup senza password');
+  };
+  document.getElementById('i-pin').onchange = async (e) => {
+    if (e.target.checked) {
+      const ok = await conferma({ titolo: 'Imposta il PIN', testo: 'Da 4 a 8 cifre.',
+        htmlExtra: '<label class="campo"><span>PIN</span><input type="password" inputmode="numeric" id="pin1"></label><label class="campo"><span>Ripeti il PIN</span><input type="password" inputmode="numeric" id="pin2"></label>', ok: 'Imposta' });
+      const p1 = conferma.valori?.pin1 || '', p2 = conferma.valori?.pin2 || '';
+      if (!ok || !/^\d{4,8}$/.test(p1) || p1 !== p2) { if (ok) toast(p1 !== p2 ? 'I due PIN non coincidono' : 'Il PIN deve avere da 4 a 8 cifre', 'ko'); e.target.checked = false; return; }
+      const sale = nuovoSale();
+      await db.scriviImpostazione('pin', { sale, impronta: await impronta(p1, sale) });
+      await db.annota('impostazioni', 'PIN di blocco attivato');
+      toast('PIN attivato');
+    } else {
+      if (!(await chiediPin('Per togliere il blocco inserisci il PIN attuale'))) { e.target.checked = true; return; }
+      await db.scriviImpostazione('pin', null);
+      await db.annota('impostazioni', 'PIN di blocco disattivato');
+      toast('PIN disattivato');
+    }
+  };
   document.getElementById('f-unisci').onchange = (e) => unisci(e.target.files[0]).finally(() => (e.target.value = ''));
   document.getElementById('f-rip').onchange = (e) => ripristina(e.target.files[0]).finally(() => (e.target.value = ''));
 }
@@ -622,15 +681,27 @@ async function vistaBackup() {
 const NOMI_ARCH_UNIONE = {
   condomini: 'condominio', unita: 'unità', soggetti: 'soggetto', titolarita: 'titolarità', fornitori: 'fornitore', tabelle: 'tabella',
   voci: 'voce', spese: 'spesa', pagamenti: 'pagamento', movimenti: 'movimento', allegati: 'foto', piani: 'piano rate', rate: 'rata',
-  incassi: 'incasso', solleciti: 'sollecito',
+  incassi: 'incasso', solleciti: 'sollecito', bilanci: 'bilancio', assemblee: 'assemblea', fondi: 'fondo', documenti: 'documento',
 };
-const descrUnione = (a, r) => r.denominazione || r.descrizione || r.nome || r.ragioneSociale || (r.cognome ? `${r.cognome} ${r.nome}` : '')
+const descrUnione = (a, r) => r.denominazione || r.descrizione || r.nome || r.titolo || r.ragioneSociale || (r.cognome ? `${r.cognome} ${r.nome}` : '')
   || (r.numeroRicevuta ? 'ricevuta ' + r.numeroRicevuta : '') || (r.importo != null ? euroDaCent(r.importo) : '') || a;
+
+// Legge un file di backup; se è protetto chiede la password.
+async function leggiFileBackup(file) {
+  let obj;
+  try { obj = JSON.parse(await file.text()); } catch { toast('Il file non è leggibile come backup', 'ko'); return null; }
+  if (obj?.cifrato) {
+    const pw = await chiediPassword(false);
+    if (!pw) return null;
+    try { obj = await decifra(obj, pw); } catch (e) { toast(e.message, 'ko'); return null; }
+  }
+  return obj;
+}
 
 async function unisci(file) {
   if (!file) return;
-  let obj;
-  try { obj = JSON.parse(await file.text()); } catch { toast('Il file non è leggibile', 'ko'); return; }
+  const obj = await leggiFileBackup(file);
+  if (!obj) return;
   const errori = db.verificaBackup(obj);
   if (errori.length) { toast(errori[0], 'ko'); return; }
   const mia = await db.letteraDispositivo();
@@ -675,8 +746,8 @@ async function unisci(file) {
 
 async function ripristina(file) {
   if (!file) return;
-  let obj;
-  try { obj = JSON.parse(await file.text()); } catch { toast('Il file non è leggibile come backup', 'ko'); return; }
+  const obj = await leggiFileBackup(file);
+  if (!obj) return;
   const errori = db.verificaBackup(obj);
   if (errori.length) { toast(errori[0], 'ko'); return; }
   const d = obj.dati;
@@ -700,6 +771,47 @@ async function ripristina(file) {
   location.hash = '#/';
   disegna();
 }
+
+// =============== Blocco con PIN ===============
+
+async function chiediPin(messaggio) {
+  const pin = await db.leggiImpostazione('pin', null);
+  if (!pin) return true;
+  const ok = await conferma({ titolo: 'PIN', testo: messaggio, htmlExtra: '<label class="campo"><span>PIN</span><input type="password" inputmode="numeric" id="pinv"></label>', ok: 'Conferma' });
+  if (!ok) return false;
+  if ((await impronta(conferma.valori?.pinv || '', pin.sale)) === pin.impronta) return true;
+  toast('PIN errato', 'ko');
+  return false;
+}
+
+let bloccata = false;
+async function blocca() {
+  const pin = await db.leggiImpostazione('pin', null);
+  if (!pin || bloccata) return;
+  bloccata = true;
+  const v = document.createElement('div');
+  v.className = 'blocco';
+  v.innerHTML = `<div class="blocco-box"><div class="blocco-logo">🔒</div><h2>Super condominio</h2><p>Inserisci il PIN</p>
+    <input type="password" inputmode="numeric" id="blocco-pin" autocomplete="off" maxlength="8"><p class="rosso-t" id="blocco-err"></p>
+    <button class="btn primario pieno" id="blocco-ok">Sblocca</button></div>`;
+  document.body.appendChild(v);
+  const inp = v.querySelector('#blocco-pin');
+  let tentativi = 0;
+  const prova = async () => {
+    if ((await impronta(inp.value, pin.sale)) === pin.impronta) { v.remove(); bloccata = false; return; }
+    tentativi++; inp.value = '';
+    v.querySelector('#blocco-err').textContent = tentativi >= 5 ? 'PIN errato. Attendi 30 secondi.' : 'PIN errato';
+    if (tentativi >= 5) { inp.disabled = true; setTimeout(() => { inp.disabled = false; tentativi = 0; v.querySelector('#blocco-err').textContent = ''; inp.focus(); }, 30000); }
+  };
+  v.querySelector('#blocco-ok').onclick = prova;
+  inp.onkeydown = (e) => { if (e.key === 'Enter') prova(); };
+  setTimeout(() => inp.focus(), 50);
+}
+let nascostaDa = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) nascostaDa = Date.now();
+  else if (nascostaDa && Date.now() - nascostaDa > 5 * 60 * 1000) blocca();
+});
 
 // =============== Avvio ===============
 
@@ -726,6 +838,7 @@ async function avvio() {
     } catch (e) { console.warn('Service worker non registrato', e); }
   }
   impostaRidisegna(disegna);
+  await blocca();
   await disegna();
 }
 avvio();

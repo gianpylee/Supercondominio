@@ -13,10 +13,11 @@ import {
 
 // ---------- Dati ----------
 export async function caricaContabilita(c) {
-  const [unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi] = await Promise.all([
+  const [unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, fondi] = await Promise.all([
     db.tutti('unita', 'condominioId', c.id), db.tutti('titolarita'), db.tutti('tabelle', 'condominioId', c.id),
     db.tutti('voci', 'condominioId', c.id), db.tutti('spese', 'condominioId', c.id), db.tutti('pagamenti', 'condominioId', c.id),
     db.tutti('movimenti', 'condominioId', c.id), db.tutti('fornitori'), db.tutti('incassi', 'condominioId', c.id),
+    db.tutti('fondi', 'condominioId', c.id),
   ]);
   unita.sort(ordinaUnita);
   const mappa = (a) => Object.fromEntries(a.map((x) => [x.id, x]));
@@ -24,7 +25,7 @@ export async function caricaContabilita(c) {
   for (const p of pagamenti) (pagPerSpesa[p.spesaId] ||= []).push(p);
   const statoDi = (s) => statoSpesa(s, pagPerSpesa[s.id] || []);
   return {
-    unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, pagPerSpesa, statoDi,
+    unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, fondi, pagPerSpesa, statoDi,
     U: mappa(unita), T: mappa(tabelle), V: mappa(voci), F: mappa(fornitori),
   };
 }
@@ -248,6 +249,8 @@ function schemaSpesa(d, s = {}) {
     { k: 'voceId', l: 'Voce di bilancio', t: 'select', vuota: true, obbl: true, opzioni: voci.map((v) => [v.id, `${v.nome}${v.tipo === 'straordinaria' ? ' (straord.)' : ''}`]) },
     { k: 'tabellaId', l: 'Tabella di riparto', t: 'select', opzioni: d.tabelle.map((t) => [t.id, t.nome]), pred: tabellaPredefinita(d, s.voceId),
       aiuto: 'Proposta quella della voce di bilancio (o la tabella generale): puoi cambiarla per questa spesa.' },
+    { k: 'fondoId', l: 'Fondo speciale (art. 1135) da cui si paga', t: 'select', vuota: true, opzioni: (d.fondi || []).map((f) => [f.id, f.nome]),
+      se: (v) => d.V[v.voceId]?.tipo === 'straordinaria' && (d.fondi || []).length > 0 },
     { sezione: 'Importi' },
     { k: 'imponibile', l: 'Imponibile (€)', t: 'euro', aiuto: 'Obbligatorio se il fornitore è soggetto a ritenuta: la ritenuta si calcola su questo importo.' },
     { k: 'iva', l: 'IVA (€)', t: 'euro' },

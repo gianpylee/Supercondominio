@@ -5,8 +5,8 @@
 import { uid, oraISO } from './util.js';
 
 const NOME_DB = 'super-condominio';
-const VERSIONE_DB = 4;
-export const VERSIONE_SCHEMA = 4;
+const VERSIONE_DB = 5;
+export const VERSIONE_SCHEMA = 5;
 
 // Archivi dati e loro indici.
 export const ARCHIVI = {
@@ -29,9 +29,13 @@ export const ARCHIVI = {
   solleciti: ['condominioId', 'unitaId'],
   // bilancio
   bilanci: ['condominioId'],
+  // assemblee, fondi speciali, archivio documenti
+  assemblee: ['condominioId'],
+  fondi: ['condominioId'],
+  documenti: ['condominioId'],
 };
 // Archivi di cui nel registro si annota solo l'evento, non il contenuto (es. foto).
-const SENZA_CONTENUTO_NEL_REGISTRO = new Set(['allegati']);
+const SENZA_CONTENUTO_NEL_REGISTRO = new Set(['allegati', 'documenti']);
 const ARCHIVI_SISTEMA = ['registro', 'impostazioni'];
 
 let dbPromessa = null;
@@ -114,7 +118,7 @@ export async function salva(archivio, record, nota = '') {
   tx.objectStore('registro').put({
     id: uid(), ts: ora, utente, azione: prima ? 'modifica' : 'crea', archivio, recordId: nuovo.id,
     prima: SENZA_CONTENUTO_NEL_REGISTRO.has(archivio) ? null : prima,
-    dopo: SENZA_CONTENUTO_NEL_REGISTRO.has(archivio) ? { id: nuovo.id } : nuovo, nota,
+    dopo: SENZA_CONTENUTO_NEL_REGISTRO.has(archivio) ? { id: nuovo.id, titolo: nuovo.titolo || '' } : nuovo, nota,
   });
   await fine(tx);
   return nuovo;
@@ -128,7 +132,8 @@ export async function elimina(archivio, id, nota = '') {
   const prima = await promessa(st.get(id));
   if (!prima) { tx.abort(); throw new Error('Record non trovato'); }
   st.delete(id);
-  tx.objectStore('registro').put({ id: uid(), ts: oraISO(), utente, azione: 'elimina', archivio, recordId: id, prima, dopo: null, nota });
+  tx.objectStore('registro').put({ id: uid(), ts: oraISO(), utente, azione: 'elimina', archivio, recordId: id,
+    prima: SENZA_CONTENUTO_NEL_REGISTRO.has(archivio) ? { id, titolo: prima.titolo || '' } : prima, dopo: null, nota });
   await fine(tx);
 }
 

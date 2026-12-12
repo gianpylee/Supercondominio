@@ -73,3 +73,16 @@ Il telefono mostrerà "Nuova versione disponibile – tocca per aggiornare". I d
 - `util.js` – date, importi in centesimi, verifiche CF/P.IVA/IBAN
 - `seed.js` – dati di prova
 - `sw.js`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`, `maskable-512.png` – installazione e funzionamento offline
+
+## Versione 0.6.0 – Assemblee, documenti, archivio, sicurezza
+
+- **Assemblee** (Altro → Assemblee): ordine del giorno con la maggioranza richiesta per ogni punto, avviso di convocazione con controlli (5 giorni prima, seconda convocazione entro 10 giorni, email solo con consenso), presenze e deleghe (limite di 1/5 oltre 20 condòmini), quorum costitutivo e deliberativo calcolati per teste e millesimi, bozza del verbale, trascrizione numerata nel **Registro dei verbali**, invio del verbale agli assenti (30 giorni per l'impugnazione).
+  - Un condòmino conta una testa anche con più unità; i comproprietari della stessa unità contano una testa.
+  - I millesimi sono quelli della tabella di proprietà generale, modificabile per ogni assemblea.
+- **Fondi speciali** (art. 1135): si alimentano con un piano rate straordinario collegato e si usano con le spese collegate al fondo.
+- **Documenti dell'amministratore**: comunicazione dei dati (art. 1129 c. 2), cartello per l'androne (c. 5), preventivo analitico del compenso (c. 14).
+- **Scheda amministratore**: dati, polizza RC, ore di formazione dell'anno.
+- **Bilancio**: nuova sezione 2 "Situazione patrimoniale"; la nota sintetica ora ha rapporti in corso, fondi, morosità e azioni, questioni pendenti (da scrivere a mano).
+- **Archivio documenti**: file e foto per categoria, con data di conservazione proposta a 10 anni.
+- **Passaggio di consegne**: verbale di consegna e pacchetto dati del solo condominio (si importa con "Unisci dati").
+- **Sicurezza** (Backup e impostazioni, facoltativa): backup protetti da password (AES-256) e blocco dell'app con PIN.
