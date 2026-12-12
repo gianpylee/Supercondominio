@@ -280,3 +280,16 @@ h4 { margin: 16px 0 6px; font-size: .95rem; }
 .tab.primanota td { white-space: nowrap; }
 .tab.primanota td:nth-child(3) { white-space: normal; min-width: 160px; }
 @media print { .tab.matrice .fisso { position: static; } .th-btn { color: #000; } }
+
+/* ---------- v0.5.1: esportazioni ---------- */
+details.sez > summary { gap: 8px; }
+details.sez > summary h3 { flex: 1; }
+.esporta { display: flex; gap: 4px; }
+.esporta button { font: inherit; font-size: .75rem; font-weight: 700; color: var(--blu); background: var(--blu-chiaro); border: 0; border-radius: 8px; padding: 5px 8px; cursor: pointer; }
+.solo-stampa { display: none; }
+@media print {
+  .solo-stampa { display: block; }
+  .intest-stampa { font-size: 12pt; margin-bottom: 8px; border-bottom: 1px solid #999; padding-bottom: 4px; }
+  body.stampa-sezione main > .card:not(.sez), body.stampa-sezione details.sez:not(.da-stampare), body.stampa-sezione .filtri { display: none !important; }
+  .esporta { display: none !important; }
+}

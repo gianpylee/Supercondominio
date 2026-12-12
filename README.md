@@ -1,4 +1,4 @@
-# Super condominio – fasi 1, 2 e 3 (v0.5.0)
+# Super condominio – fasi 1, 2 e 3 (v0.5.1)
 
 Gestionale per amministratori di condominio, utilizzabile dal telefono (PWA).
 In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il backup a richiesta.
@@ -28,7 +28,7 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 - Ricevuta numerata come messaggio WhatsApp o email
 - Estratto conto per condòmino, elenco morosi, solleciti (1°, 2°, diffida) con storico
 
-## Bilancio consuntivo (v0.5.0)
+## Bilancio consuntivo (v0.5.1)
 - Altro → Bilancio: per esercizio e gestione (ordinaria/straordinaria)
 - Riepilogo finanziario, consuntivo per voce vs preventivo, stato di riparto, registro, nota sintetica, quadrature
 - Spese e incassi entrano nell'esercizio della loro data reale, oppure della "data di bilancio" se compilata
@@ -36,9 +36,10 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 - Prospetto condòmini × spese (per voce, apribili), versato e da versare, con o senza riporto
 - Prima nota con saldo progressivo, entrate e uscite per categoria con %, quadratura con banca e cassa
 - Conti: "Altra entrata" (interessi, rimborsi) e "Versamento F24" (uscita non ripartita)
+- Esportazione PDF ed Excel per ogni sezione del bilancio, oppure di tutto insieme; Excel anche per il rendiconto sintetico
 - Chiusura esercizio: conguaglio per unità = quota a consuntivo − rate emesse, riportato negli estratti conto
 
-## Scambio dati tra telefono e PC (v0.5.0)
+## Scambio dati tra telefono e PC (v0.5.1)
 - Backup → "Invia i dati": crea il file (Condividi su Gmail dal telefono, Salva e allega dal PC)
 - Backup → "Unisci dati da un altro dispositivo": aggiunge i nuovi, tiene la modifica più recente, propaga le eliminazioni
 - Ricevute numerate con la lettera del dispositivo (es. 5/2026-T e 5/2026-P)
@@ -46,7 +47,7 @@ In questa fase i dati restano solo sul telefono (IndexedDB) e si salvano con il 
 
 ## Pubblicare su GitHub Pages
 1. Crea su GitHub un nuovo repository, per esempio `super-condominio`.
-2. Tocca "uploading an existing file", seleziona tutti i 20 file di questa cartella e premi "Commit changes".
+2. Tocca "uploading an existing file", seleziona tutti i 22 file di questa cartella e premi "Commit changes".
 3. Vai in Settings → Pages e scegli Branch `main`, cartella `/ (root)`, poi Save.
 4. Dopo un paio di minuti l'app è su `https://TUO-UTENTE.github.io/super-condominio/`.
 
@@ -64,6 +65,7 @@ Il telefono mostrerà "Nuova versione disponibile – tocca per aggiornare". I d
 - `viste-contabili.js` – tabelle, voci, spese, pagamenti, conti, riparto, Registra al volo
 - `contabilita.js` – calcoli (riparto, ritenuta, saldi, abbinamenti)
 - `viste-bilancio.js` – bilancio consuntivo e chiusura esercizio
+- `esporta.js`, `xlsx.mini.min.js` – esportazione Excel (libreria SheetJS, licenza Apache 2.0) e PDF
 - `viste-quote.js` – piani rate, incassi, estratti conto, morosi e solleciti
 - `scanner.js`, `jsqr.js` – lettura foto, QR code e testo
 - `forms.js` – campi dei moduli e controlli

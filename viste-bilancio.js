@@ -7,6 +7,7 @@ import { ripartoSpesa, saldiConti, situazione, nettoDaPagare, generaScadenze } f
 import { nomiTitolari, tabellaRiparto } from './viste-contabili.js';
 import { caricaQuote, bottoniInvio, collegaCopia, firma } from './viste-quote.js';
 import { stato, $main, toast, conferma, apriModulo, nomeUnita, ridisegna } from './ui.js';
+import { scaricaExcel, stampa } from './esporta.js';
 
 // Data che decide l'esercizio: la data di bilancio se c'è, altrimenti la data reale.
 const eff = (x) => x.dataBilancio || x.data || x.scadenza;
@@ -197,14 +198,12 @@ export function htmlEntrateUscite(b, es) {
 }
 
 // Prospetto: righe = condòmini, colonne = spese raggruppate per voce (tocca la voce per aprirla, tocca la spesa per il riparto).
-function htmlProspetto(q, b, es, nomi) {
-  const conRiporto = stato.prospettoRiporto !== false;
-  const aperte = (stato.prospettoAperte ||= new Set());
+// Dati del prospetto: spese raggruppate per voce e quota di ogni conto per ogni spesa.
+function datiProspetto(q, b) {
   const perVoce = {};
   for (const s of b.spese) (perVoce[s.voceId] ||= []).push(s);
   const voci = Object.keys(perVoce).sort((a, z) => (q.V[a]?.nome || '').localeCompare(q.V[z]?.nome || ''));
   for (const v of voci) perVoce[v].sort((a, z) => eff(a).localeCompare(eff(z)));
-  // Quota di ogni conto per ogni spesa.
   const quote = {};
   for (const s of b.spese) {
     const t = q.T[s.tabellaId] || q.T[q.V[s.voceId]?.tabellaId];
@@ -215,6 +214,13 @@ function htmlProspetto(q, b, es, nomi) {
     }
     quote[s.id] = m;
   }
+  return { perVoce, voci, quote };
+}
+
+function htmlProspetto(q, b, es, nomi) {
+  const conRiporto = stato.prospettoRiporto !== false;
+  const aperte = (stato.prospettoAperte ||= new Set());
+  const { perVoce, voci, quote } = datiProspetto(q, b);
   const cella = (k, s) => quote[s.id].get(k) || 0;
   const totVoce = (k, v) => perVoce[v].reduce((t, s) => t + cella(k, s), 0);
   const cols = [];
@@ -307,7 +313,8 @@ export async function vistaBilancio(c) {
       <tr class="tot"><td>Saldo finale al ${dataIT(es.al)}</td><td class="num ${b.finale[k] < 0 ? 'rosso-t' : ''}">${euroDaCent(b.finale[k])}</td></tr>`;
   };
 
-  $main.innerHTML = `<a class="indietro nascondi-stampa" href="#/altro">‹ Altro</a>
+  $main.innerHTML = `<div class="solo-stampa intest-stampa"><b>${esc(c.denominazione)}</b> – Rendiconto esercizio ${esc(es.nome)} (${dataIT(es.dal)} – ${dataIT(es.al)}) – gestione ${g}</div>
+    <a class="indietro nascondi-stampa" href="#/altro">‹ Altro</a>
     <div class="filtri nascondi-stampa">
       <select id="b-es">${elenco.map((e) => `<option value="${e.anno}" ${e.anno === es.anno ? 'selected' : ''}>Esercizio ${e.nome} (${dataIT(e.dal)} – ${dataIT(e.al)})</option>`).join('')}</select>
       <select id="b-g"><option value="ordinaria" ${g === 'ordinaria' ? 'selected' : ''}>Gestione ordinaria</option><option value="straordinaria" ${g === 'straordinaria' ? 'selected' : ''}>Gestione straordinaria</option></select>
@@ -316,12 +323,13 @@ export async function vistaBilancio(c) {
       <p class="tenue">${esc(c.denominazione)} · ${dataIT(es.dal)} – ${dataIT(es.al)}${rec?.chiuso ? ` · chiuso il ${dataIT(rec.chiusoIl)}, conguaglio con scadenza ${dataIT(rec.scadenzaConguaglio)}` : ''}</p>
       <div class="numeri quattro"><div><b>${euroDaCent(b.totSpese)}</b><span>spese a consuntivo</span></div><div><b>${euroDaCent(b.totRate)}</b><span>rate emesse</span></div>
         <div><b class="${b.totSpese - b.totRate > 0 ? 'rosso-t' : 'verde-t'}">${euroDaCent(b.totSpese - b.totRate)}</b><span>conguaglio totale</span></div><div><b>${euroDaCent(b.crediti)}</b><span>crediti vs condòmini</span></div></div>
-      <div class="azioni-riga nascondi-stampa"><a class="btn piccolo primario" href="#/rendiconto">📄 Rendiconto sintetico</a><button class="btn piccolo" id="b-stampa">🖨 Stampa</button>
+      <div class="azioni-riga nascondi-stampa"><a class="btn piccolo primario" href="#/rendiconto">📄 Rendiconto sintetico</a>
+        <button class="btn piccolo" id="b-stampa">📄 Tutto in PDF</button><button class="btn piccolo" id="b-excel">📊 Tutto in Excel</button>
         ${rec?.chiuso ? '<button class="btn piccolo rosso-t" id="b-riapri">Riapri esercizio</button>' : '<button class="btn piccolo primario" id="b-chiudi">Chiudi esercizio e riporta il conguaglio</button>'}</div>
       ${rec?.chiuso && congSalvato !== b.totCong ? `<div class="card avviso rosso">Dopo la chiusura sono cambiati dei dati: il conguaglio riportato (${euroDaCent(congSalvato)}) non corrisponde più a quello calcolato (${euroDaCent(b.totCong)}). Riapri e richiudi l'esercizio.</div>` : ''}
     </div>
 
-    <details class="card sez" open><summary><h3>1 · Riepilogo finanziario</h3></summary>
+    <details class="card sez" data-sez="1" open><summary><h3>1 · Riepilogo finanziario</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="1">PDF</button><button type="button" data-xls="1">Excel</button></span></summary>
       <div class="tabella-scorre"><table class="tab fin">${rigaConto('cassa', 'Cassa contanti')}${rigaConto('conto', 'Conto corrente condominiale')}
         <tr><th colspan="2">Situazione al ${dataIT(es.al)}</th></tr>
         <tr><td>Crediti verso condòmini (quote scadute non versate)</td><td class="num">${euroDaCent(b.crediti)}</td></tr>
@@ -340,20 +348,20 @@ export async function vistaBilancio(c) {
       ${rec?.contantiContati != null ? `<p class="quadratura ${rec.contantiContati === b.finale.cassa ? 'ok' : 'ko'}">Cassa: contati ${euroDaCent(rec.contantiContati)} − contabile ${euroDaCent(b.finale.cassa)} = differenza <b>${euroDaCent(rec.contantiContati - b.finale.cassa)}</b> ${rec.contantiContati === b.finale.cassa ? '✓ Quadra' : ''}</p>` : ''}
     </details>
 
-    <details class="card sez" open><summary><h3>2 · Entrate e uscite per categoria</h3></summary>
+    <details class="card sez" data-sez="2" open><summary><h3>2 · Entrate e uscite per categoria</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="2">PDF</button><button type="button" data-xls="2">Excel</button></span></summary>
       ${htmlEntrateUscite(b, es)}</details>
 
-    <details class="card sez" open><summary><h3>3 · Consuntivo per voce</h3></summary>
+    <details class="card sez" data-sez="3" open><summary><h3>3 · Consuntivo per voce</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="3">PDF</button><button type="button" data-xls="3">Excel</button></span></summary>
       <div class="tabella-scorre"><table class="tab"><thead><tr><th>Voce</th><th>Consuntivo</th><th>Preventivo</th><th>Scost. €</th><th>Scost. %</th></tr></thead><tbody>
       ${vociUsate.map((v) => { const cv = b.perVoce[v] || 0, pv = b.prevVoce[v] || 0; return `<tr><td>${esc(q.V[v]?.nome || '—')}</td><td class="num">${euroDaCent(cv)}</td><td class="num">${pv ? euroDaCent(pv) : '—'}</td><td class="num">${pv ? euroDaCent(cv - pv) : ''}</td><td class="num">${pv ? pct(cv, pv) : ''}</td></tr>`; }).join('') || '<tr><td colspan="5">Nessuna spesa nell\'esercizio.</td></tr>'}
       </tbody><tfoot><tr><td>Totale</td><td class="num">${euroDaCent(b.totSpese)}</td><td class="num">${totPrevVoci ? euroDaCent(totPrevVoci) : euroDaCent(b.totRate)}</td>
         <td class="num">${euroDaCent(b.totSpese - (totPrevVoci || b.totRate))}</td><td class="num">${pct(b.totSpese, totPrevVoci || b.totRate)}</td></tr></tfoot></table></div>
       ${!totPrevVoci && b.totRate ? '<p class="tenue">Il piano rate non ha un preventivo per voce (metodo A o B): il confronto è sul totale delle rate.</p>' : ''}</details>
 
-    <details class="card sez" open><summary><h3>4 · Prospetto spese per condòmino</h3></summary>
+    <details class="card sez" data-sez="4" open><summary><h3>4 · Prospetto spese per condòmino</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="4">PDF</button><button type="button" data-xls="4">Excel</button></span></summary>
       ${htmlProspetto(q, b, es, nomi)}</details>
 
-    <details class="card sez"><summary><h3>5 · Stato di riparto e conguagli</h3></summary>
+    <details class="card sez" data-sez="5"><summary><h3>5 · Stato di riparto e conguagli</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="5">PDF</button><button type="button" data-xls="5">Excel</button></span></summary>
       <div class="tabella-scorre"><table class="tab"><thead><tr><th>Unità</th><th>Quota consuntivo</th><th>Rate emesse</th><th>Conguaglio</th></tr></thead><tbody>
       ${b.righe.map((r) => `<tr><td>${esc(nomeUnita(r.x.unita))}${r.x.intestatario === 'inquilino' ? ' · inquilino' : ''}<br><small class="tenue">${esc((nomi[r.x.unita.id] || []).join(' · '))}</small></td>
         <td class="num">${euroDaCent(r.cons)}</td><td class="num">${euroDaCent(r.rate)}</td><td class="num ${r.cong > 0 ? 'rosso-t' : r.cong < 0 ? 'verde-t' : ''}">${euroDaCent(r.cong)}</td></tr>`).join('')}
@@ -366,7 +374,7 @@ export async function vistaBilancio(c) {
       </tbody></table></div>
       <p class="tenue">Saldo finale = saldo iniziale + quota a consuntivo − versato. Positivo = debito del condòmino.</p></details>
 
-    <details class="card sez"><summary><h3>6 · Prima nota entrate / uscite (${b.righeNota.length} movimenti)</h3></summary>
+    <details class="card sez" data-sez="6"><summary><h3>6 · Prima nota entrate / uscite (${b.righeNota.length} movimenti)</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="6">PDF</button><button type="button" data-xls="6">Excel</button></span></summary>
       <div class="tabella-scorre"><table class="tab estratto primanota"><thead><tr><th>Data</th><th>N. doc.</th><th>Descrizione</th><th>Categoria</th><th>Fornitore / condòmino</th><th>Entrate</th><th>Uscite</th><th>Saldo</th></tr></thead><tbody>
       <tr class="tot"><td>${dataIT(es.dal)}</td><td></td><td>Saldo iniziale (cassa + conto)</td><td></td><td></td><td></td><td></td><td class="num">${euroDaCent(b.iniziale.cassa + b.iniziale.conto)}</td></tr>
       ${b.righeNota.map((m) => `<tr><td>${dataIT(m.data)}</td><td>${esc(m.doc)}</td><td>${esc(m.descr)}</td><td>${esc(m.cat)}</td><td>${esc(m.chi)}</td>
@@ -375,12 +383,12 @@ export async function vistaBilancio(c) {
         <td class="num">${euroDaCent(b.righeNota.reduce((t, m) => t + (m.uscita || 0), 0))}</td><td class="num">${euroDaCent(b.finale.cassa + b.finale.conto)}</td></tr></tfoot></table></div>
       <p class="tenue">Versamenti e prelievi tra cassa e conto non compaiono: non cambiano il totale. I pagamenti anticipati da te compaiono quando li rimborsi.</p></details>
 
-    <details class="card sez" open><summary><h3>7 · Nota sintetica esplicativa</h3></summary>
+    <details class="card sez" data-sez="7" open><summary><h3>7 · Nota sintetica esplicativa</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="7">PDF</button><button type="button" data-xls="7">Excel</button></span></summary>
       <textarea id="b-nota" rows="12" class="nota">${esc(rec?.nota || bozzaNota(c, es, g, b))}</textarea>
       <div class="azioni-riga nascondi-stampa"><button class="btn piccolo primario" id="b-salva-nota">Salva nota</button><button class="btn piccolo" id="b-rigenera">Rigenera bozza</button></div>
       ${rec?.nota ? '' : '<p class="tenue nascondi-stampa">Bozza generata dall\'app: modificala e salvala.</p>'}</details>
 
-    <details class="card sez" open><summary><h3>8 · Controlli di quadratura</h3></summary>
+    <details class="card sez" data-sez="8" open><summary><h3>8 · Controlli di quadratura</h3><span class="esporta nascondi-stampa"><button type="button" data-pdf="8">PDF</button><button type="button" data-xls="8">Excel</button></span></summary>
       <ul class="controlli">
         <li>${ok(b.quadra.riparto)} Totale ripartito ${euroDaCent(b.ripartito)} = spese a consuntivo ${euroDaCent(b.totSpese)}${b.senzaTabella.length ? ` – <span class="rosso-t">${b.senzaTabella.length} spese senza tabella (${euroDaCent(b.senzaTabella.reduce((t, s) => t + s.totale, 0))})</span>` : ''}</li>
         <li>${ok(b.quadra.cassa)} Cassa: saldo iniziale + movimenti = saldo finale (${euroDaCent(b.finale.cassa)})</li>
@@ -393,7 +401,74 @@ export async function vistaBilancio(c) {
   const $ = (s) => $main.querySelector(s);
   $('#b-es').onchange = (e) => { stato.bilancioAnno = +e.target.value; ridisegna(); };
   $('#b-g').onchange = (e) => { stato.bilancioGestione = e.target.value; ridisegna(); };
-  $('#b-stampa').onclick = () => { $main.querySelectorAll('details').forEach((d) => (d.open = true)); setTimeout(() => window.print(), 100); };
+  // ---------- Esportazioni ----------
+  const E = (cent) => (cent == null ? null : cent / 100);
+  const nomiDi = (r) => (nomi[r.x.unita.id] || []).join(', ');
+  const unitaDi = (r) => nomeUnita(r.x.unita) + (r.x.intestatario === 'inquilino' ? ' (inquilino)' : '');
+  const titolo = `Bilancio ${c.denominazione} ${es.nome} ${g}`;
+  const testa = [[`${c.denominazione} – esercizio ${es.nome} (${dataIT(es.dal)} – ${dataIT(es.al)}) – gestione ${g}`], []];
+  const fogli = {
+    1: () => {
+      const conto = (k, n) => { const vv = b.voci[k]; return [[n], ['Saldo iniziale', E(b.iniziale[k])], ['+ Incassi quote', E(vv.incassi)], ['+ Altre entrate', E(vv.altreEntrate)],
+        ['− Pagamenti spese', E(vv.pagamenti)], ['− Versamenti F24', E(vv.f24)], ['± Versamenti / prelievi', E(vv.giroconti)], ['− Rimborsi anticipi', E(vv.rimborsi)], [`Saldo finale al ${dataIT(es.al)}`, E(b.finale[k])], []]; };
+      return [{ nome: 'Riepilogo finanziario', formati: { 1: 'euro' }, larghezze: [52, 16], righe: [...testa, ...conto('cassa', 'Cassa contanti'), ...conto('conto', 'Conto corrente condominiale'),
+        [`Situazione al ${dataIT(es.al)}`], ['Crediti verso condòmini (quote scadute non versate)', E(b.crediti)], ['Debiti verso fornitori', E(b.debiti)],
+        ["Anticipi dell'amministratore da rimborsare", E(b.finale.anticipi)], ["Ritenute d'acconto operate", E(b.ritenute)], ['Ritenute versate con F24', E(b.f24Versati)], ['Ritenute da versare', E(b.ritenute - b.f24Versati)],
+        ...(rec?.saldoBanca != null ? [[], ['Saldo da estratto conto bancario', E(rec.saldoBanca)], ['Differenza con il conto', E(rec.saldoBanca - b.finale.conto)]] : []),
+        ...(rec?.contantiContati != null ? [['Contanti contati in cassa', E(rec.contantiContati)], ['Differenza con la cassa', E(rec.contantiContati - b.finale.cassa)]] : [])] }];
+    },
+    2: () => {
+      const ord = (o) => Object.entries(o).filter(([, x]) => x).sort((p1, p2) => p2[1] - p1[1]);
+      return [{ nome: 'Entrate e uscite', formati: { 1: 'euro', 2: 'perc' }, larghezze: [44, 16, 10], righe: [...testa,
+        ['Entrate per categoria', 'Importo', '%'], ...ord(b.entrateCat).map(([k, x]) => [k, E(x), b.totEntrate ? x / b.totEntrate : null]), ['Totale entrate', E(b.totEntrate)], [],
+        ['Uscite per categoria', 'Importo', '%'], ...ord(b.usciteCat).map(([k, x]) => [k, E(x), b.totUscite ? x / b.totUscite : null]), ['Totale uscite', E(b.totUscite)], [],
+        ['Saldo iniziale (cassa + conto)', E(b.iniziale.cassa + b.iniziale.conto)], ['+ Totale entrate', E(b.totEntrate)], ['− Totale uscite', E(b.totUscite)],
+        ['Saldo finale (cassa + conto)', E(b.finale.cassa + b.finale.conto)]] }];
+    },
+    3: () => [{ nome: 'Consuntivo per voce', formati: { 1: 'euro', 2: 'euro', 3: 'euro', 4: 'perc' }, larghezze: [40, 14, 14, 14, 10], righe: [...testa,
+      ['Voce', 'Consuntivo', 'Preventivo', 'Scostamento €', 'Scostamento %'],
+      ...vociUsate.map((x) => { const cv = b.perVoce[x] || 0, pv = b.prevVoce[x] || 0; return [q.V[x]?.nome || '—', E(cv), pv ? E(pv) : null, pv ? E(cv - pv) : null, pv ? (cv - pv) / pv : null]; }),
+      ['Totale', E(b.totSpese), E(totPrevVoci || b.totRate), E(b.totSpese - (totPrevVoci || b.totRate)), (totPrevVoci || b.totRate) ? (b.totSpese - (totPrevVoci || b.totRate)) / (totPrevVoci || b.totRate) : null]] }],
+    4: () => {
+      const conRip = stato.prospettoRiporto !== false;
+      const { perVoce, voci, quote } = datiProspetto(q, b);
+      const cella = (k, sp) => quote[sp.id].get(k) || 0;
+      const coda = (r) => { const dav = (conRip ? r.iniziale : 0) + r.cons - r.versato; return [E(r.cons), ...(conRip ? [E(r.iniziale)] : []), E(r.versato), E(dav)]; };
+      const testaCoda = ['Totale spese', ...(conRip ? ['Saldo iniziale'] : []), 'Versato', 'Da versare'];
+      const totCoda = () => { const t = (f) => b.righe.reduce((x, r) => x + f(r), 0); return [E(b.totCons), ...(conRip ? [E(t((r) => r.iniziale))] : []), E(t((r) => r.versato)), E(t((r) => (conRip ? r.iniziale : 0) + r.cons - r.versato))]; };
+      const fmt = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 2, 'euro']));
+      const spese = voci.flatMap((x) => perVoce[x]);
+      return [
+        { nome: 'Prospetto per voce', formati: fmt(voci.length + 4), larghezze: [26, 30, ...voci.map(() => 16), 14, 14, 14, 14], righe: [...testa,
+          ['Unità', 'Nominativi', ...voci.map((x) => q.V[x]?.nome || 'Senza voce'), ...testaCoda],
+          ...b.righe.map((r) => [unitaDi(r), nomiDi(r), ...voci.map((x) => E(perVoce[x].reduce((t, sp) => t + cella(r.x.k, sp), 0))), ...coda(r)]),
+          ['Totale', '', ...voci.map((x) => E(perVoce[x].reduce((t, sp) => t + sp.totale, 0))), ...totCoda()]] },
+        { nome: 'Prospetto per spesa', formati: fmt(spese.length + 4), larghezze: [26, 30, ...spese.map(() => 16), 14, 14, 14, 14], righe: [...testa,
+          ['', '', ...spese.map((sp) => q.V[sp.voceId]?.nome || '')],
+          ['Unità', 'Nominativi', ...spese.map((sp) => `${sp.descrizione} (${dataIT(eff(sp))})`), ...testaCoda],
+          ...b.righe.map((r) => [unitaDi(r), nomiDi(r), ...spese.map((sp) => E(cella(r.x.k, sp))), ...coda(r)]),
+          ['Totale', '', ...spese.map((sp) => E(sp.totale)), ...totCoda()]] },
+      ];
+    },
+    5: () => [{ nome: 'Stato di riparto', formati: { 2: 'euro', 3: 'euro', 4: 'euro', 5: 'euro', 6: 'euro', 7: 'euro', 8: 'euro', 9: 'euro' }, larghezze: [26, 30, 14, 14, 14, 14, 14, 14, 14, 16], righe: [...testa,
+      ['Unità', 'Nominativi', 'Quota consuntivo', 'Rate emesse', 'Conguaglio', 'Saldo iniziale', 'Addebiti', 'Versato', `Saldo al ${dataIT(es.al)}`, 'Dopo conguaglio'],
+      ...b.righe.map((r) => [unitaDi(r), nomiDi(r), E(r.cons), E(r.rate), E(r.cong), E(r.iniziale), E(r.addebiti), E(r.versato), E(r.saldoAl), E(r.dopo)]),
+      ['Totale', '', E(b.totCons), E(b.totRateR), E(b.totCong)]] }],
+    6: () => [{ nome: 'Prima nota', formati: { 5: 'euro', 6: 'euro', 7: 'euro' }, larghezze: [11, 14, 40, 30, 26, 14, 14, 14], righe: [...testa,
+      ['Data', 'N. doc.', 'Descrizione', 'Categoria', 'Fornitore / condòmino', 'Entrate', 'Uscite', 'Saldo progressivo'],
+      [dataIT(es.dal), '', 'Saldo iniziale (cassa + conto)', '', '', null, null, E(b.iniziale.cassa + b.iniziale.conto)],
+      ...b.righeNota.map((m) => [dataIT(m.data), m.doc, m.descr, m.cat, m.chi, E(m.entrata), E(m.uscita), E(m.saldo)]),
+      ['Totali', '', '', '', '', E(b.righeNota.reduce((t, m) => t + (m.entrata || 0), 0)), E(b.righeNota.reduce((t, m) => t + (m.uscita || 0), 0)), E(b.finale.cassa + b.finale.conto)]] }],
+    7: () => [{ nome: 'Nota sintetica', larghezze: [120], righe: [...testa, ...($('#b-nota').value.split('\n').map((l) => [l]))] }],
+    8: () => [{ nome: 'Controlli di quadratura', larghezze: [120], righe: [...testa, ...[...$main.querySelectorAll('.controlli li')].map((li) => [li.innerText])] }],
+  };
+  const NOMI_SEZ = { 1: 'Riepilogo finanziario', 2: 'Entrate e uscite', 3: 'Consuntivo per voce', 4: 'Prospetto condomini', 5: 'Stato di riparto', 6: 'Prima nota', 7: 'Nota sintetica', 8: 'Controlli' };
+  const excel = (sez) => scaricaExcel(sez ? `${titolo} - ${NOMI_SEZ[sez]}` : titolo, sez ? fogli[sez]() : Object.keys(fogli).flatMap((k) => fogli[k]()))
+    .then(() => toast('File Excel creato')).catch((e) => toast(e.message, 'ko'));
+  $main.querySelectorAll('[data-xls]').forEach((bt) => bt.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); excel(bt.dataset.xls); }));
+  $main.querySelectorAll('[data-pdf]').forEach((bt) => bt.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); stampa([bt.closest('details')]); }));
+  $('#b-excel').onclick = () => excel(null);
+  $('#b-stampa').onclick = () => stampa();
   const salvaRec = (agg) => db.salva('bilanci', { ...(rec || {}), condominioId: c.id, chiave: b.chiave, anno: es.anno, nome: es.nome, dal: es.dal, al: es.al, gestione: g, ...agg });
   $('#b-salva-nota').onclick = async () => { await salvaRec({ nota: $('#b-nota').value }); toast('Nota salvata'); ridisegna(); };
   $('#q-salva').onclick = async () => {
@@ -508,7 +583,7 @@ ${nomeFirma}`;
     <div class="intestazione-rend">
       <h2>${esc(c.denominazione)}</h2>
       <p>Rendiconto sintetico · esercizio ${esc(es.nome)} (${dataIT(es.dal)} – ${dataIT(es.al)}) · gestione ${g}</p>
-      <button class="btn piccolo nascondi-stampa" id="r-stampa">🖨 Stampa / salva PDF</button>
+      <div class="azioni-riga nascondi-stampa"><button class="btn piccolo" id="r-stampa">📄 PDF</button><button class="btn piccolo" id="r-excel">📊 Excel</button></div>
     </div>
     ${sezEU}
     <h3 class="titolo-sez">2 · Riparto e saldi per condòmino</h3>
@@ -522,4 +597,22 @@ ${nomeFirma}`;
   $main.querySelector('#r-es').onchange = (e) => { stato.bilancioAnno = +e.target.value; ridisegna(); };
   $main.querySelector('#r-g').onchange = (e) => { stato.bilancioGestione = e.target.value; ridisegna(); };
   $main.querySelector('#r-stampa').onclick = () => window.print();
+  $main.querySelector('#r-excel').onclick = () => {
+    const E = (x) => (x == null ? null : x / 100);
+    const ordE = (o) => Object.entries(o).filter(([, x]) => x).sort((p1, p2) => p2[1] - p1[1]);
+    const vociTutte = [...new Set(b.righe.flatMap((r) => Object.keys(r.perVoce)))].sort((a, z) => nv(a).localeCompare(nv(z)));
+    const testa = [[`${c.denominazione} – rendiconto sintetico ${es.nome} (${dataIT(es.dal)} – ${dataIT(es.al)}) – gestione ${g}`], []];
+    scaricaExcel(`Rendiconto sintetico ${c.denominazione} ${es.nome} ${g}`, [
+      { nome: 'Entrate uscite saldi', formati: { 1: 'euro', 2: 'perc' }, larghezze: [46, 16, 10], righe: [...testa,
+        ['Saldo iniziale (cassa + conto)', E(b.iniziale.cassa + b.iniziale.conto)], [],
+        ['Entrate per categoria', 'Importo', '%'], ...ordE(b.entrateCat).map(([k, x]) => [k, E(x), b.totEntrate ? x / b.totEntrate : null]), ['Totale entrate', E(b.totEntrate)], [],
+        ['Uscite per categoria', 'Importo', '%'], ...ordE(b.usciteCat).map(([k, x]) => [k, E(x), b.totUscite ? x / b.totUscite : null]), ['Totale uscite', E(b.totUscite)], [],
+        ['Saldo finale (cassa + conto)', E(b.finale.cassa + b.finale.conto)], ['di cui cassa', E(b.finale.cassa)], ['di cui conto', E(b.finale.conto)], [],
+        ['Spese di competenza', E(b.totSpese)], ['Rate emesse', E(b.totRate)], ['Crediti verso condòmini', E(b.crediti)], ['Debiti verso fornitori', E(b.debiti)]] },
+      { nome: 'Condòmini', formati: Object.fromEntries(Array.from({ length: vociTutte.length + 6 }, (_, i) => [i + 2, 'euro'])), larghezze: [26, 30, ...vociTutte.map(() => 16), 14, 14, 14, 14, 14, 14],
+        righe: [...testa, ['Unità', 'Nominativi', ...vociTutte.map(nv), 'Totale quota', 'Rate emesse', 'Conguaglio', 'Saldo iniziale', 'Versato', 'Saldo finale'],
+          ...b.righe.map((r) => [nomeUnita(r.x.unita) + (r.x.intestatario === 'inquilino' ? ' (inquilino)' : ''), (nomi[r.x.unita.id] || []).join(', '),
+            ...vociTutte.map((x) => E(r.perVoce[x] || 0)), E(r.cons), E(r.rate), E(r.cong), E(r.iniziale), E(r.versato), E(r.dopo)])] },
+    ]).then(() => toast('File Excel creato')).catch((e) => toast(e.message, 'ko'));
+  };
 }
