@@ -20,7 +20,7 @@ import {
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna, rendiInterattive,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.6.5';
+export const VERSIONE_APP = '0.6.7';
 
 // =============== Router ===============
 
@@ -172,7 +172,7 @@ async function vistaHome(c) {
 
   $main.innerHTML = `
     <div class="card">
-      <div class="riga-titolo"><h2>${esc(c.denominazione)}</h2></div>
+      <div class="riga-titolo"><h2>${esc(c.denominazione)}</h2><button class="btn piccolo" id="h-cambia">⇄ Cambia condominio</button></div>
       <p class="tenue">${esc([c.indirizzo, c.cap, c.comune].filter(Boolean).join(', '))}</p>
       <div class="numeri">
         <a href="#/anagrafiche/unita"><b>${unita.length}</b><span>unità</span></a>
@@ -193,6 +193,7 @@ async function vistaHome(c) {
       <div class="card avviso ${col}"><span>${esc(txt)}</span>${link ? `<a class="btn piccolo" href="${link}">${etichetta}</a>` : ''}</div>`).join('')
       : '<div class="card avviso verde">Tutto in ordine.</div>'}
   `;
+  document.getElementById('h-cambia').onclick = sceltaCondominio;
   $main.querySelectorAll('[data-filtro-conti]').forEach((a) => (a.onclick = () => { stato.filtroConti = a.dataset.filtroConti; }));
   $main.querySelectorAll('[data-modo-home]').forEach((a) => (a.onclick = () => { stato.modoRegistra = a.dataset.modoHome; stato.incassoConto = null; }));
 }
@@ -244,6 +245,34 @@ async function schedaCondominio($c, c) {
     await scegliCondominio(b.dataset.id); toast('Condominio selezionato'); disegna();
   }));
 }
+
+// Elenco dei condomini per passare da uno all'altro (dalla Home o toccando il nome in alto).
+async function sceltaCondominio() {
+  const tutti = (await db.tutti('condomini')).sort((a, b) => a.denominazione.localeCompare(b.denominazione));
+  const corrente = (await condominioCorrente())?.id;
+  const v = document.createElement('div');
+  v.className = 'velo';
+  v.innerHTML = `<div class="dialogo"><h3>Scegli il condominio</h3>
+    ${tutti.length > 6 ? '<input type="search" class="filtro-tab" id="sc-filtro" placeholder="Cerca…">' : ''}
+    <div class="lista scelta-cond">${tutti.map((x) => `<button class="voce ${x.id === corrente ? 'scelta' : ''}" data-sc="${x.id}" data-testo="${esc((x.denominazione + ' ' + (x.indirizzo || '') + ' ' + (x.comune || '')).toLowerCase())}">
+      <b>${esc(x.denominazione)}</b><small>${esc([x.indirizzo, x.comune].filter(Boolean).join(', '))}</small>${x.id === corrente ? '<span class="etichetta">in uso</span>' : ''}</button>`).join('')}</div>
+    <div class="azioni"><button class="btn" data-sc-nuovo>+ Nuovo condominio</button><button class="btn primario" data-sc-chiudi>Chiudi</button></div></div>`;
+  v.addEventListener('click', async (e) => {
+    if (e.target === v || e.target.closest('[data-sc-chiudi]')) { v.remove(); return; }
+    if (e.target.closest('[data-sc-nuovo]')) { v.remove(); modificaCondominio({}); return; }
+    const b = e.target.closest('[data-sc]');
+    if (!b) return;
+    v.remove();
+    if (b.dataset.sc !== corrente) { await scegliCondominio(b.dataset.sc); toast(`Ora lavori su ${tutti.find((x) => x.id === b.dataset.sc).denominazione}`); }
+    location.hash = '#/'; disegna();
+  });
+  v.querySelector('#sc-filtro')?.addEventListener('input', (e) => {
+    const q = e.target.value.toLowerCase().trim();
+    v.querySelectorAll('[data-sc]').forEach((b) => (b.hidden = q && !b.dataset.testo.includes(q)));
+  });
+  document.body.appendChild(v);
+}
+document.getElementById('titolo-condominio').addEventListener('click', async () => { if ((await db.tutti('condomini')).length) sceltaCondominio(); });
 
 function modificaCondominio(c) {
   apriModulo({
