@@ -195,6 +195,13 @@ export function quoteDaPreventivo(voceInfo, conInquilino) {
 // Abbinamento incassi -> rate per un "conto" (unità + intestatario).
 // Gli incassi stornati e i loro storni si annullano e non entrano. Le rate negative (crediti pregressi) valgono come versamenti.
 // Ogni versamento copre prima l'eventuale rata scelta, poi le rate dalla scadenza più vecchia. L'avanzo è credito.
+// Incassi che coprono le rate. Un incasso stornato conta finché il suo storno non compare nell'elenco:
+// chi passa gli incassi fino a una data (es. fine esercizio) vede l'incasso valido se lo storno è successivo.
+export function incassiEfficaci(incassi) {
+  const stornati = new Set(incassi.filter((i) => i.stornoDi).map((i) => i.stornoDi));
+  return incassi.filter((i) => !i.stornoDi && !stornati.has(i.id));
+}
+
 export function allocaIncassi(rate, incassi) {
   const positive = rate.filter((r) => r.importo > 0)
     .sort((a, b) => a.scadenza.localeCompare(b.scadenza) || (a.n || 0) - (b.n || 0));
@@ -202,7 +209,7 @@ export function allocaIncassi(rate, incassi) {
   const residuo = (r) => r.importo - pagato.get(r.id);
   const fonti = [
     ...rate.filter((r) => r.importo < 0).map((r) => ({ id: r.id, data: r.scadenza, importo: -r.importo, ts: '' })),
-    ...incassi.filter((i) => !i.stornatoDa && !i.stornoDi).map((i) => ({ id: i.id, data: i.data, importo: i.importo, ts: i.creatoIl || '', scelta: i.rataScelta })),
+    ...incassiEfficaci(incassi).map((i) => ({ id: i.id, data: i.data, importo: i.importo, ts: i.creatoIl || '', scelta: i.rataScelta })),
   ].sort((a, b) => a.data.localeCompare(b.data) || a.ts.localeCompare(b.ts));
   const perFonte = new Map();
   let credito = 0;
@@ -230,6 +237,6 @@ export function situazione(rate, incassi, al) {
     if (r.scadenza <= al) { scaduto += res; if (!primaScaduta || r.scadenza < primaScaduta) primaScaduta = r.scadenza; }
     else daScadere += res;
   }
-  const versato = incassi.filter((i) => !i.stornatoDa && !i.stornoDi).reduce((s, i) => s + i.importo, 0);
+  const versato = incassiEfficaci(incassi).reduce((s, i) => s + i.importo, 0);
   return { pagato, credito, perFonte, scaduto, daScadere, primaScaduta, dovuto, versato };
 }

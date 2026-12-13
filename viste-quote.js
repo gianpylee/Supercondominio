@@ -374,7 +374,7 @@ export async function vistaEstratto(c, unitaId, intest = 'proprietario') {
         <td class="num">${m.r.importo > 0 ? euroDaCent(m.r.importo) : ''}</td><td class="num">${m.r.importo < 0 ? euroDaCent(-m.r.importo) : ''}</td><td class="num">${euroDaCent(saldo)}</td></tr>`;
     }
     const i = m.i;
-    if (!i.stornatoDa && !i.stornoDi) saldo -= i.importo;
+    saldo -= i.importo; // lo storno ha importo negativo: riporta il saldo
     const det = x.sit.perFonte.get(i.id);
     return `<tr class="riga-apribile ${i.stornatoDa || i.stornoDi ? 'spenta' : ''}" data-inc="${i.id}"><td>${dataIT(i.data)}</td><td>Versamento ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta : ''} · ${esc(i.mezzo || '')}${i.stornoDi ? ' (storno)' : i.stornatoDa ? ' (stornato)' : ''}
       ${det ? `<br><small class="tenue">copre: ${esc(descrizioneCoperte(det.coperte, R)) || '—'}${det.avanzo ? ' · avanzo ' + euroDaCent(det.avanzo) : ''}</small>` : ''}
@@ -426,15 +426,28 @@ function saldoPregresso(c, x) {
 
 export async function stornaIncasso(i) {
   const ok = await conferma({ titolo: 'Stornare l\'incasso?', testo: `Viene registrato un movimento opposto di ${euroDaCent(i.importo)}; le rate tornano da pagare.`,
-    htmlExtra: '<label class="campo"><span>Motivo</span><input id="motivo-inc"></label>', ok: 'Storna', pericolo: true });
+    htmlExtra: `<label class="campo"><span>Perché lo storni?</span><select id="tipo-st">
+        <option value="errore">Registrato per errore (il versamento non c'è mai stato)</option>
+        <option value="dopo">Annullato dopo (es. assegno insoluto, bonifico respinto)</option></select></label>
+      <p class="tenue">Per errore: lo storno prende la data dell'incasso (${dataIT(i.data)}) e l'incasso sparisce da cassa, conto e bilancio di quel periodo.
+        Annullato dopo: lo storno prende la data di oggi; fino ad oggi il versamento resta valido.</p>
+      <label class="campo"><span>Motivo</span><input id="motivo-inc"></label>`,
+    ok: 'Storna', pericolo: true });
   if (!ok) return;
   const motivo = conferma.valori?.['motivo-inc'] || '';
+  const perErrore = (conferma.valori?.['tipo-st'] || 'errore') === 'errore';
+  const dataStorno = perErrore ? i.data : oggi();
+  const chiusi = (await db.tutti('bilanci', 'condominioId', i.condominioId)).filter((b) => b.chiuso);
+  const inChiuso = (d) => chiusi.find((b) => d >= b.dal && d <= b.al);
+  const dataEs = perErrore ? (i.dataBilancio || i.data) : oggi();
+  if (inChiuso(dataEs)) { toast(`La data ${dataIT(dataEs)} è nell'esercizio ${inChiuso(dataEs).nome}, già chiuso: riaprilo dal Bilancio prima di stornare.`, 'ko'); return; }
   const idStorno = uid();
-  const { id, creatoIl, modificatoIl, numeroRicevuta, ...resto } = i;
+  const { id, creatoIl, modificatoIl, numeroRicevuta, dataBilancio, ...resto } = i;
   await db.salvaInsieme([
-    { archivio: 'incassi', record: { ...resto, id: idStorno, importo: -i.importo, data: oggi(), stornoDi: i.id, note: 'Storno: ' + motivo } },
+    { archivio: 'incassi', record: { ...resto, ...(perErrore && dataBilancio ? { dataBilancio } : {}), id: idStorno, importo: -i.importo, data: dataStorno, stornoDi: i.id,
+      tipoStorno: perErrore ? 'errore' : 'annullato', note: `Storno (${perErrore ? 'registrato per errore' : 'annullato dopo'})${motivo ? ': ' + motivo : ''}` } },
     { archivio: 'incassi', record: { ...i, stornatoDa: idStorno } },
-  ], 'Storno incasso');
+  ], `Storno incasso ${perErrore ? 'registrato per errore' : 'annullato dopo'}${numeroRicevuta ? ' – ric. ' + numeroRicevuta : ''}`);
   toast('Incasso stornato'); ridisegna();
 }
 

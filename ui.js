@@ -134,3 +134,68 @@ export function collegaRicerca($c, chiave, filtra) {
   i.oninput = () => { stato.ricerca[chiave] = i.value; filtra(i.value.toLowerCase().trim()); };
   filtra((stato.ricerca[chiave] || '').toLowerCase().trim());
 }
+
+// ---------- Tabelle interattive ----------
+// Su ogni tabella con intestazione: tocca un titolo di colonna per ordinare (di nuovo per invertire),
+// tocca una riga per evidenziarla, e sopra le tabelle lunghe compare un campo per filtrare le righe.
+const numeroCella = (t) => {
+  const x = t.replace(/\s|€|%/g, '');
+  if (/^[–—-]?$/.test(x)) return 0;
+  if (/^[−-]?[\d.]+(,\d+)?$/.test(x)) return Number(x.replace('−', '-').replace(/\./g, '').replace(',', '.'));
+  const d = x.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (d) return Number(d[3] + d[2] + d[1]);
+  return null;
+};
+export function rendiInterattive(radice = $main) {
+  radice.querySelectorAll('table.tab').forEach((tab) => {
+    if (tab.dataset.interattiva) return;
+    tab.dataset.interattiva = '1';
+    const corpo = tab.tBodies[0];
+    // Evidenzia la riga toccata (utile sulle tabelle larghe da telefono).
+    tab.addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, select, textarea')) return;
+      const tr = e.target.closest('tbody tr');
+      if (tr && !tr.classList.contains('riga-apribile')) tr.classList.toggle('evidenziata');
+    });
+    const testa = tab.tHead?.rows[0];
+    if (!testa || !corpo) return;
+    const righe = () => [...corpo.rows].filter((r) => !r.classList.contains('tot') && r.cells.length > 1);
+    if (righe().length < 2) return;
+    tab.classList.add('ordinabile');
+    let indice = 0;
+    [...testa.cells].forEach((th, col) => {
+      const span = Number(th.colSpan) || 1;
+      const c = indice; indice += span;
+      if (span > 1 || th.querySelector('button')) return;
+      th.classList.add('th-ordina');
+      th.addEventListener('click', () => {
+        const verso = th.classList.contains('ord-asc') ? -1 : 1;
+        testa.querySelectorAll('th').forEach((x) => x.classList.remove('ord-asc', 'ord-desc'));
+        th.classList.add(verso === 1 ? 'ord-asc' : 'ord-desc');
+        const elenco = righe();
+        const fissi = [...corpo.rows].filter((r) => !elenco.includes(r));
+        const val = (r) => (r.cells[c] ? r.cells[c].innerText.trim() : '');
+        elenco.sort((a, z) => {
+          const va = val(a), vz = val(z), na = numeroCella(va), nz = numeroCella(vz);
+          return verso * (na != null && nz != null ? na - nz : va.localeCompare(vz, 'it', { numeric: true }));
+        });
+        for (const r of [...elenco, ...fissi]) corpo.appendChild(r);
+      });
+    });
+    // Filtro sopra le tabelle con molte righe.
+    if (righe().length > 6) {
+      const contenitore = tab.closest('.tabella-scorre') || tab;
+      const f = document.createElement('input');
+      f.type = 'search'; f.className = 'filtro-tab nascondi-stampa'; f.placeholder = `Filtra ${righe().length} righe…`;
+      f.addEventListener('input', () => {
+        const q = f.value.trim().toLowerCase();
+        for (const r of righe()) r.hidden = !!q && !r.innerText.toLowerCase().includes(q);
+      });
+      contenitore.parentNode.insertBefore(f, contenitore);
+    }
+  });
+}
+// Le viste ridisegnano spesso parti della pagina: le tabelle nuove diventano interattive appena compaiono.
+let attesaTab = 0;
+new MutationObserver(() => { cancelAnimationFrame(attesaTab); attesaTab = requestAnimationFrame(() => rendiInterattive($main)); })
+  .observe($main, { childList: true, subtree: true });

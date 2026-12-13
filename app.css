@@ -313,3 +313,12 @@ details.sez > summary h3 { flex: 1; }
   .testo-verbale { background: none; padding: 0; font: 11pt/1.5 Georgia, serif; }
   @page { size: A4; margin: 18mm 16mm; }
 }
+
+/* ---------- v0.6.5: tabelle interattive ---------- */
+.tab th.th-ordina { cursor: pointer; user-select: none; white-space: nowrap; }
+.tab th.th-ordina::after { content: ' ⇅'; color: var(--tenue); font-size: .75em; }
+.tab th.ord-asc::after { content: ' ▲'; color: var(--blu); }
+.tab th.ord-desc::after { content: ' ▼'; color: var(--blu); }
+.tab tbody tr.evidenziata td { background: var(--giallo-chiaro) !important; }
+.filtro-tab { width: 100%; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--bordo); border-radius: 10px; font: inherit; font-size: .9rem; }
+@media print { .tab th.th-ordina::after { content: ''; } .tab tbody tr.evidenziata td { background: none !important; } }

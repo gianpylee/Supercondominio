@@ -3,7 +3,7 @@
 
 import * as db from './db.js';
 import { esc, dataIT, oggi, euroDaCent, percIT } from './util.js';
-import { percentualeDi } from './contabilita.js';
+import { percentualeDi, situazione } from './contabilita.js';
 import { caricaQuote, bottoniInvio, collegaCopia } from './viste-quote.js';
 import { stampaTesto } from './viste-assemblee.js';
 import { $main, toast, conferma, apriModulo, nomeSoggetto, ridisegna } from './ui.js';
@@ -212,9 +212,10 @@ export function calcolaFondi(q, finoAl = '9999-12-31') {
     const emesso = rate.reduce((s, r) => s + r.importo, 0);
     let incassato = 0;
     for (const x of q.conti.values()) {
-      for (const i of x.incassi) {
-        if (i.data > finoAl) continue;
-        for (const cp of x.sit.perFonte.get(i.id)?.coperte || []) if (rate.some((r) => r.id === cp.rataId)) incassato += cp.importo;
+      const fino = x.incassi.filter((i) => i.data <= finoAl);
+      const sit = situazione(x.rate, fino, finoAl);
+      for (const i of fino) {
+        for (const cp of sit.perFonte.get(i.id)?.coperte || []) if (rate.some((r) => r.id === cp.rataId)) incassato += cp.importo;
       }
     }
     const spese = q.spese.filter((s) => s.fondoId === f.id && !s.annullata);

@@ -17,10 +17,10 @@ import { cifra, decifra, impronta, nuovoSale } from './sicurezza.js';
 import { euroDaCent } from './util.js';
 import {
   stato, $main, $titolo, toast, conferma, apriModulo, nomeSoggetto, nomeUnita, attiva, ordinaUnita, controlloQuote,
-  condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
+  condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna, rendiInterattive,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.6.3';
+export const VERSIONE_APP = '0.6.5';
 
 // =============== Router ===============
 
@@ -110,7 +110,7 @@ async function disegna() {
   $titolo.textContent = c ? c.denominazione : 'Super condominio';
   const sb = await statoBackup();
   document.querySelector('nav.basso a[data-tab="altro"]').classList.toggle('pallino', sb.mancante);
-  try { await r[1](c, ...m.slice(1)); }
+  try { await r[1](c, ...m.slice(1)); rendiInterattive($main); }
   catch (err) { console.error(err); $main.innerHTML = `<div class="card avviso rosso">Errore: ${esc(err.message)}</div>`; }
 }
 window.addEventListener('hashchange', () => { disegna(); window.scrollTo(0, 0); });
