@@ -622,15 +622,19 @@ export function schedaMovimento(c, d, sel) {
   if (stornato) righe.push(['Stato', r.stornoDi ? 'Storno di un altro movimento' : 'Stornato']);
   const azioni = [];
   if (sel.tipo === 'pagamento') {
-    if (!stornato) azioni.push(['modifica', 'Modifica data e dettagli', 'primario'], ['modo', 'Cambia modo di pagamento', '']);
+    azioni.push(['modifica', 'Modifica data e dettagli', 'primario']);
+    if (!stornato) azioni.push(['modo', 'Cambia modo di pagamento', '']);
     azioni.push(['spesa', 'Apri la spesa', '']);
     if (!stornato) azioni.push(['storna', 'Storna il pagamento', 'rosso-t']);
   } else if (sel.tipo === 'incasso') {
-    if (!stornato) azioni.push(['modifica', 'Modifica data e dettagli', 'primario'], ['modo', 'Cambia modo di incasso', ''], ['ricevuta', 'Ricevuta (WhatsApp / email)', '']);
+    azioni.push(['modifica', 'Modifica data e dettagli', 'primario']);
+    if (!stornato) azioni.push(['modo', 'Cambia modo di incasso', ''], ['ricevuta', 'Ricevuta (WhatsApp / email)', '']);
     azioni.push(['estratto', 'Estratto conto del condòmino', '']);
     if (!stornato) azioni.push(['storna', 'Storna l\'incasso', 'rosso-t']);
-  } else if (!stornato) azioni.push(['modifica', 'Modifica data e dettagli', 'primario'], ['storna', 'Storna il movimento', 'rosso-t']);
-  if (stornato) righe.push(['', 'Un movimento stornato non si modifica: per correggere, registra di nuovo il movimento giusto.']);
+  } else {
+    azioni.push(['modifica', 'Modifica data e dettagli', 'primario']);
+    if (!stornato) azioni.push(['storna', 'Storna il movimento', 'rosso-t']);
+  }
   const v = document.createElement('div');
   v.className = 'velo';
   v.innerHTML = `<div class="dialogo"><h3>${{ pagamento: 'Pagamento', incasso: 'Incasso', movimento: 'Movimento' }[sel.tipo]}</h3>
@@ -680,7 +684,8 @@ function modificaMovimento(c, d, sel) {
   apriModulo({
     titolo: 'Modifica movimento', record: r, schema,
     extraTesta: `<div class="card piccola"><b>${euroDaCent(r.importo)}${r.numeroRicevuta ? ' · ric. ' + esc(r.numeroRicevuta) : ''}</b><br>
-      <small>L'importo non si modifica: se è sbagliato, storna il movimento e registralo di nuovo.${r.numeroRicevuta ? ' Il numero di ricevuta resta lo stesso: se l\'avevi già inviata, mandala di nuovo.' : ''}</small></div>`,
+      <small>L'importo non si modifica${r.stornoDi ? '' : ': se è sbagliato, storna il movimento e registralo di nuovo'}.${r.numeroRicevuta && !r.stornoDi ? ' Il numero di ricevuta resta lo stesso: se l\'avevi già inviata, mandala di nuovo.' : ''}
+      ${r.stornoDi || r.stornatoDa ? `<br>${r.stornoDi ? 'Questo è uno storno' : 'Questo movimento è stornato'}: se movimento e storno finiscono in esercizi diversi, ogni esercizio ne mostra solo la sua parte.` : ''}</small></div>`,
     controlli: async (x) => {
       const prima = r.dataBilancio || r.data, dopo = x.dataBilancio || x.data;
       if (prima === dopo) return {};
