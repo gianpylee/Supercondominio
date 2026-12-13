@@ -13,11 +13,11 @@ import {
 
 // ---------- Dati ----------
 export async function caricaContabilita(c) {
-  const [unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, fondi] = await Promise.all([
+  const [unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, fondi, soggetti] = await Promise.all([
     db.tutti('unita', 'condominioId', c.id), db.tutti('titolarita'), db.tutti('tabelle', 'condominioId', c.id),
     db.tutti('voci', 'condominioId', c.id), db.tutti('spese', 'condominioId', c.id), db.tutti('pagamenti', 'condominioId', c.id),
     db.tutti('movimenti', 'condominioId', c.id), db.tutti('fornitori'), db.tutti('incassi', 'condominioId', c.id),
-    db.tutti('fondi', 'condominioId', c.id),
+    db.tutti('fondi', 'condominioId', c.id), db.tutti('soggetti'),
   ]);
   unita.sort(ordinaUnita);
   const mappa = (a) => Object.fromEntries(a.map((x) => [x.id, x]));
@@ -26,8 +26,21 @@ export async function caricaContabilita(c) {
   const statoDi = (s) => statoSpesa(s, pagPerSpesa[s.id] || []);
   return {
     unita, titolarita, tabelle, voci, spese, pagamenti, movimenti, fornitori, incassi, fondi, pagPerSpesa, statoDi,
-    U: mappa(unita), T: mappa(tabelle), V: mappa(voci), F: mappa(fornitori),
+    U: mappa(unita), T: mappa(tabelle), V: mappa(voci), F: mappa(fornitori), S: mappa(soggetti),
   };
+}
+
+// Nomi di chi ha versato una quota: proprietari (o inquilini, se la quota è dell'inquilino) attivi alla data dell'incasso.
+// Se alla data non risulta nessuno, si usano i titolari attuali.
+const RUOLI_PROPRIETA = ['proprietario', 'nudo proprietario', 'usufruttuario'];
+export function nomiVersante(d, i, S = d.S || {}) {
+  const ruoli = i.intestatario === 'inquilino' ? ['inquilino'] : RUOLI_PROPRIETA;
+  const attiva = (t, data) => (!t.dal || t.dal <= data) && (!t.al || t.al >= data);
+  const tit = d.titolarita.filter((t) => t.unitaId === i.unitaId && ruoli.includes(t.ruolo));
+  let scelti = tit.filter((t) => attiva(t, i.data));
+  if (!scelti.length) scelti = tit.filter((t) => attiva(t, oggi()));
+  const nomi = scelti.map((t) => S[t.soggettoId]).filter(Boolean).map((x) => (x.tipo === 'giuridica' ? x.ragioneSociale : `${x.cognome} ${x.nome}`.trim()));
+  return [...new Set(nomi)].join(', ') + (nomi.length && i.intestatario === 'inquilino' ? ' (inquilino)' : '');
 }
 
 const NOMI_STATO = { 'da pagare': 'Da pagare', parziale: 'Parzialmente pagata', pagata: 'Pagata', annullata: 'Annullata' };
@@ -548,7 +561,7 @@ export async function vistaConti(c, apri) {
       eff: { cassa: (m.a === 'cassa' ? m.importo : 0) - (m.da === 'cassa' ? m.importo : 0), conto: (m.a === 'conto' ? m.importo : 0) - (m.da === 'conto' ? m.importo : 0), anticipi: m.a === 'amministratore' ? -m.importo : 0 } })),
     ...d.pagamenti.map((p) => ({ id: p.id, data: p.data, ts: p.creatoIl, testo: `Pagamento: ${sp[p.spesaId]?.descrizione || ''}${p.mezzo ? ' · ' + p.mezzo : ''}`, p,
       eff: { cassa: p.metodo === 'cassa' ? -p.importo : 0, conto: p.metodo === 'conto' ? -p.importo : 0, anticipi: p.metodo === 'anticipo' ? p.importo : 0 } })),
-    ...d.incassi.map((i) => ({ id: i.id, data: i.data, ts: i.creatoIl, testo: `Incasso ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta + ' – ' : ''}${nomeUnita(d.U[i.unitaId])}${i.mezzo ? ' · ' + i.mezzo : ''}`, inc: i,
+    ...d.incassi.map((i) => ({ id: i.id, data: i.data, ts: i.creatoIl, testo: `Incasso ${i.numeroRicevuta ? 'ric. ' + i.numeroRicevuta + ' – ' : ''}${nomiVersante(d, i) ? nomiVersante(d, i) + ' – ' : ''}${nomeUnita(d.U[i.unitaId])}${i.mezzo ? ' · ' + i.mezzo : ''}`, inc: i,
       eff: { cassa: i.metodo === 'cassa' ? i.importo : 0, conto: i.metodo === 'conto' ? i.importo : 0, anticipi: 0 } })),
   ].sort((a, b) => (b.data || '').localeCompare(a.data || '') || (b.ts || '').localeCompare(a.ts || ''));
   const filtro = stato.filtroConti || 'cassa';
@@ -601,7 +614,7 @@ export function schedaMovimento(c, d, sel) {
   if (sel.tipo === 'pagamento') {
     righe.push(['Spesa', sel.spesa?.descrizione || ''], ['Con quali soldi', NOME_METODO[r.metodo] || r.metodo], ['Come', r.mezzo || '']);
   } else if (sel.tipo === 'incasso') {
-    righe.push(['Unità', nomeUnita(d.U[r.unitaId])], ['Ricevuta', r.numeroRicevuta || ''], ['Modo', `${r.mezzo || ''} → ${r.metodo === 'cassa' ? 'cassa' : 'conto'}`]);
+    righe.push(['Versato da', nomiVersante(d, r) || '—'], ['Unità', nomeUnita(d.U[r.unitaId])], ['Ricevuta', r.numeroRicevuta || ''], ['Modo', `${r.mezzo || ''} → ${r.metodo === 'cassa' ? 'cassa' : 'conto'}`]);
   } else {
     righe.push(['Tipo', TIPI_MOV[r.tipo] || r.tipo], ['Descrizione', r.descrizione || '']);
   }
@@ -609,14 +622,15 @@ export function schedaMovimento(c, d, sel) {
   if (stornato) righe.push(['Stato', r.stornoDi ? 'Storno di un altro movimento' : 'Stornato']);
   const azioni = [];
   if (sel.tipo === 'pagamento') {
-    if (!stornato) azioni.push(['modo', 'Cambia modo di pagamento', 'primario']);
+    if (!stornato) azioni.push(['modifica', 'Modifica data e dettagli', 'primario'], ['modo', 'Cambia modo di pagamento', '']);
     azioni.push(['spesa', 'Apri la spesa', '']);
     if (!stornato) azioni.push(['storna', 'Storna il pagamento', 'rosso-t']);
   } else if (sel.tipo === 'incasso') {
-    if (!stornato) azioni.push(['modo', 'Cambia modo di incasso', 'primario'], ['ricevuta', 'Ricevuta (WhatsApp / email)', '']);
+    if (!stornato) azioni.push(['modifica', 'Modifica data e dettagli', 'primario'], ['modo', 'Cambia modo di incasso', ''], ['ricevuta', 'Ricevuta (WhatsApp / email)', '']);
     azioni.push(['estratto', 'Estratto conto del condòmino', '']);
     if (!stornato) azioni.push(['storna', 'Storna l\'incasso', 'rosso-t']);
-  } else if (!stornato) azioni.push(['storna', 'Storna il movimento', 'rosso-t']);
+  } else if (!stornato) azioni.push(['modifica', 'Modifica data e dettagli', 'primario'], ['storna', 'Storna il movimento', 'rosso-t']);
+  if (stornato) righe.push(['', 'Un movimento stornato non si modifica: per correggere, registra di nuovo il movimento giusto.']);
   const v = document.createElement('div');
   v.className = 'velo';
   v.innerHTML = `<div class="dialogo"><h3>${{ pagamento: 'Pagamento', incasso: 'Incasso', movimento: 'Movimento' }[sel.tipo]}</h3>
@@ -629,6 +643,7 @@ export function schedaMovimento(c, d, sel) {
     if (!az) return;
     v.remove();
     if (az === 'chiudi') return;
+    if (az === 'modifica') { modificaMovimento(c, d, sel); return; }
     if (sel.tipo === 'pagamento') {
       if (az === 'modo') cambiaModoPagamento(r, d);
       if (az === 'spesa') location.hash = `#/spesa/${r.spesaId}`;
@@ -642,6 +657,49 @@ export function schedaMovimento(c, d, sel) {
     } else if (az === 'storna') stornaMovimento(r);
   });
   document.body.appendChild(v);
+}
+
+// Modifica di data, data di bilancio e dettagli descrittivi. L'importo non si modifica: si storna e si registra di nuovo.
+// La modifica è bloccata se la vecchia o la nuova data cade in un esercizio già chiuso.
+async function esercizioChiusoPer(c, data, gestione) {
+  if (!data) return null;
+  return (await db.tutti('bilanci', 'condominioId', c.id)).find((b) => b.chiuso && (!gestione || b.gestione === gestione) && data >= b.dal && data <= b.al) || null;
+}
+function modificaMovimento(c, d, sel) {
+  const r = sel.r;
+  const archivio = { pagamento: 'pagamenti', incasso: 'incassi', movimento: 'movimenti' }[sel.tipo];
+  const gestione = sel.tipo === 'pagamento' ? (sel.spesa?.gestione || 'ordinaria') : null;
+  const schema = [
+    { k: 'data', l: 'Data', t: 'date', obbl: true },
+    { k: 'dataBilancio', l: 'Data di bilancio (facoltativa)', t: 'date', aiuto: 'Solo se il movimento va in un esercizio diverso da quello della sua data.' },
+    ...(sel.tipo === 'pagamento' ? [{ k: 'mezzo', l: 'Come', t: 'select', vuota: true, opzioni: MEZZI }] : []),
+    ...(sel.tipo === 'movimento' && r.tipo === 'entrata' ? [{ k: 'categoria', l: 'Categoria', t: 'select', opzioni: CATEGORIE_ENTRATA }] : []),
+    ...(sel.tipo === 'movimento' ? [{ k: 'descrizione', l: 'Descrizione', t: 'text' }] : []),
+    { k: 'note', l: 'Note', t: 'textarea' },
+  ];
+  apriModulo({
+    titolo: 'Modifica movimento', record: r, schema,
+    extraTesta: `<div class="card piccola"><b>${euroDaCent(r.importo)}${r.numeroRicevuta ? ' · ric. ' + esc(r.numeroRicevuta) : ''}</b><br>
+      <small>L'importo non si modifica: se è sbagliato, storna il movimento e registralo di nuovo.${r.numeroRicevuta ? ' Il numero di ricevuta resta lo stesso: se l\'avevi già inviata, mandala di nuovo.' : ''}</small></div>`,
+    controlli: async (x) => {
+      const prima = r.dataBilancio || r.data, dopo = x.dataBilancio || x.data;
+      if (prima === dopo) return {};
+      for (const [dt, quale] of [[prima, 'attuale'], [dopo, 'nuova']]) {
+        const b = await esercizioChiusoPer(c, dt, gestione);
+        if (b) return { [x.dataBilancio ? 'dataBilancio' : 'data']: `La data ${quale} (${dataIT(dt)}) è nell'esercizio ${b.nome}, già chiuso: riaprilo dal Bilancio prima di correggere.` };
+      }
+      return {};
+    },
+    onSalva: async (x) => {
+      const cambi = [];
+      if (x.data !== r.data) cambi.push(`data ${dataIT(r.data)} → ${dataIT(x.data)}`);
+      if ((x.dataBilancio || '') !== (r.dataBilancio || '')) cambi.push(`data di bilancio ${dataIT(r.dataBilancio) || '—'} → ${dataIT(x.dataBilancio) || '—'}`);
+      const nuovo = { ...r, ...x, importo: r.importo, metodo: r.metodo };
+      if (!x.dataBilancio) delete nuovo.dataBilancio;
+      await db.salva(archivio, nuovo, `Correzione ${sel.tipo}${cambi.length ? ': ' + cambi.join(', ') : ''}`);
+      toast('Movimento corretto');
+    },
+  });
 }
 
 function nuovoMovimento(c, tipo, saldi) {

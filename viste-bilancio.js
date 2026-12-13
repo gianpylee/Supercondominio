@@ -4,7 +4,7 @@
 import * as db from './db.js';
 import { esc, dataIT, oggi, euroDaCent, uid, centDaTesto } from './util.js';
 import { ripartoSpesa, saldiConti, situazione, nettoDaPagare, generaScadenze } from './contabilita.js';
-import { nomiTitolari, tabellaRiparto } from './viste-contabili.js';
+import { nomiTitolari, tabellaRiparto, nomiVersante } from './viste-contabili.js';
 import { caricaQuote, bottoniInvio, collegaCopia, firma } from './viste-quote.js';
 import { calcolaFondi } from './viste-documenti.js';
 import { stato, $main, toast, conferma, apriModulo, nomeUnita, ridisegna } from './ui.js';
@@ -149,7 +149,7 @@ function calcola(c, q, es, g) {
   const totUscite = Object.values(usciteCat).reduce((a, z) => a + z, 0);
 
   // Prima nota: un movimento per riga con saldo progressivo di cassa + conto (i giroconti tra i due non cambiano il totale).
-  const nomeConto = (i) => { const x = q.conti.get(`${i.unitaId}|${i.intestatario || 'proprietario'}`); return x ? x.persone.map((p) => p.cognome || p.ragioneSociale).join(', ') || nomeUnita(q.U[i.unitaId]) : nomeUnita(q.U[i.unitaId]); };
+  const nomeConto = (i) => nomiVersante(q, i) || nomeUnita(q.U[i.unitaId]);
   const righeNota = [
     ...q.incassi.filter((i) => nel(i.data, es) && ['cassa', 'conto'].includes(i.metodo)).map((i) => ({ data: i.data, ts: i.creatoIl || '', doc: i.numeroRicevuta ? 'Ric. ' + i.numeroRicevuta : '',
       descr: `Versamento quote – ${nomeUnita(q.U[i.unitaId])}${i.stornoDi ? ' (storno)' : ''}`, cat: 'Quote condominiali', chi: nomeConto(i), entrata: i.importo })),

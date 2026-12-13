@@ -6,7 +6,7 @@ import { SCHEMI, RUOLI, disegnaCampi, leggiCampi, aggiornaVisibilita, mostraErro
 import { caricaDatiProva } from './seed.js';
 import {
   vistaTabelle, vistaVoci, vistaSpese, vistaSpesa, vistaConti, vistaRiparto, vistaRegistra, riepilogoHome,
-  avvisiSaldi,
+  avvisiSaldi, nomiVersante,
 } from './viste-contabili.js';
 import { vistaPiani, vistaPiano, vistaCondomini, vistaEstratto, vistaMorosi, riepilogoQuote } from './viste-quote.js';
 import { vistaBilancio, vistaRendiconto } from './viste-bilancio.js';
@@ -20,7 +20,7 @@ import {
   condominioCorrente, scegliCondominio, statoBackup, righeDati, campoRicerca, collegaRicerca, impostaRidisegna,
 } from './ui.js';
 
-export const VERSIONE_APP = '0.6.0';
+export const VERSIONE_APP = '0.6.2';
 
 // =============== Router ===============
 
@@ -495,7 +495,7 @@ function mostraValore(k, v, sog) {
 }
 
 async function vistaRegistro() {
-  const [righe, soggetti, unita] = await Promise.all([db.registro(), db.tutti('soggetti'), db.tutti('unita')]);
+  const [righe, soggetti, unita, titolarita] = await Promise.all([db.registro(), db.tutti('soggetti'), db.tutti('unita'), db.tutti('titolarita')]);
   const sog = Object.fromEntries(soggetti.map((s) => [s.id, s]));
   const un = Object.fromEntries(unita.map((u) => [u.id, u]));
   const descr = (r) => {
@@ -514,7 +514,7 @@ async function vistaRegistro() {
     if (r.archivio === 'piani') return x.nome;
     if (r.archivio === 'bilanci') return `Esercizio ${x.nome} (${x.gestione})${x.chiuso ? ' – chiuso' : ''}`;
     if (r.archivio === 'rate') return `${x.descrizione || ''} · ${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
-    if (r.archivio === 'incassi') return `${x.numeroRicevuta ? 'Ric. ' + x.numeroRicevuta + ' · ' : ''}${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`;
+    if (r.archivio === 'incassi') { const n = nomiVersante({ titolarita }, x, sog); return `${x.numeroRicevuta ? 'Ric. ' + x.numeroRicevuta + ' · ' : ''}${n ? n + ' · ' : ''}${nomeUnita(un[x.unitaId])} · ${euroDaCent(x.importo)}`; }
     if (r.archivio === 'solleciti') return `${x.livello} · ${nomeUnita(un[x.unitaId])}`;
     if (r.archivio === 'assemblee') return `Assemblea ${x.tipo || ''}${x.numeroVerbale ? ' · verbale n. ' + x.numeroVerbale : ''}${x.stato ? ' · ' + x.stato : ''}`;
     if (r.archivio === 'fondi') return `Fondo ${x.nome} · ${euroDaCent(x.importo || 0)}`;
